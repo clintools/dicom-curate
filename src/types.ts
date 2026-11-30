@@ -411,7 +411,7 @@ type TCollect = (
 
 // Keys combine in one run. `collect` is returned per file as `listing`, written
 // or not; `output` is a summary table built from `listing`, so needs `collect`.
-// composeSpecs replaces the whole object, so keep all keys in one spec part.
+// composeSpecs merges per key: a later spec part replaces only the keys it sets.
 type TAdditionalData = { mapping?: TMappedValues } & (
   | { collect?: TCollect; output?: never }
   | { collect: TCollect; output: TSummaryOutput }

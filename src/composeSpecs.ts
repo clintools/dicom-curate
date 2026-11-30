@@ -215,9 +215,9 @@ export function composeSpecs(
       final.excludedFiletypes = [...prev, ...next]
     }
 
-    // additionalData: latter wins (replace)
+    // additionalData: key-wise, latter wins per key
     if (spec.additionalData !== undefined) {
-      final.additionalData = spec.additionalData
+      final.additionalData = { ...final.additionalData, ...spec.additionalData }
     }
 
     if (spec.modifyDicomHeader) {
