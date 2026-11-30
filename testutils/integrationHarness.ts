@@ -109,7 +109,7 @@ export async function writeImages(
  */
 export function integrationSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     hostProps: { protocolNumber: 'integration' },
     inputPathPattern: 'input/study/subject',
     dicomPS315EOptions: 'Off',
@@ -142,16 +142,16 @@ export type IntegrationOverrides = Partial<
 >
 
 /**
- * Spec for the direct CSV-load mapping flow (`additionalData.type: 'load'`):
- * PatientID is rewritten from a supplied `table`, joined on the original
- * value. Requires `table: [{ oldId, newId }]` on the options.
+ * Spec for the direct CSV-load mapping flow: PatientID is rewritten from a
+ * supplied `table`, joined on the original value. Requires
+ * `table: [{ oldId, newId }]` on the options.
  *
- * Not the two-pass flow — that is `type: 'listing'`, which derives its mapping
- * from a first read-only pass instead of a caller-supplied table.
+ * Also declares `collect`, so a write run returns each file's `listing`
+ * keyed on the original PatientID.
  */
 export function csvMappingSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     // Inline literal, and must include the input dir basename — see
     // integrationSpec above.
@@ -168,8 +168,11 @@ export function csvMappingSpec(): () => TCurationSpecification {
       return { PatientID: String(parser.getMapping('centerSubjectId')) }
     },
     additionalData: {
-      type: 'load',
-      collect: {},
+      collect: (p) => ({
+        lookups: { PatientID: String(p.getDicom('PatientID')) },
+        info: [],
+        collect: [],
+      }),
       mapping: {
         centerSubjectId: {
           value: (p) => p.getDicom('PatientID'),

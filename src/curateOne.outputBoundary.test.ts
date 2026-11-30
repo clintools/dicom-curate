@@ -16,7 +16,7 @@ import type { TCurationSpecification, TFileInfo } from './types'
 
 function modifyingSpec(newPatientId: string): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     inputPathPattern: 'study/subject',
     hostProps: {},
     dicomPS315EOptions: 'Off',
@@ -225,7 +225,7 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: outRoot },
       mappingOptions: {
         curationSpec: () => ({
-          version: '3.0',
+          version: '4.0',
           inputPathPattern: 'nested/input',
           hostProps: {},
           dicomPS315EOptions: 'Off',

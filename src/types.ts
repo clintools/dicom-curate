@@ -314,7 +314,7 @@ export type TMapResults = {
     collectByValue: [...TMappingTwoPassCollect, string | number][]
     // Full lookups map for this file, so consumers can group rows by an
     // arbitrary lookup key (including ones not referenced by any collect[]
-    // entry). Required for summary-table mode where collect may be empty.
+    // entry). Required for `output`, where collect may be empty.
     lookups: { [lookupField: string]: string }
   }
   mappedBlob?: Blob
@@ -377,14 +377,6 @@ export type TPostExcludeParser = TParser & {
   outputFilePath: string
 }
 
-type TMappingInputDirect = {
-  // load: csv file
-  type: 'load'
-  collect: Record<string, RegExp | string[]>
-  // Direct (CSV-load) mapping. Required for this flow.
-  mapping: TMappedValues
-}
-
 // Optional aggregation marker on an info entry. When omitted, the value is
 // treated as first-wins within a summary row group. 'list' collects distinct
 // values across the group. The union is open for forward-compatible modes
@@ -399,9 +391,8 @@ type TMappingTwoPassCollect = [
   lookupField: string,
 ]
 
-// Summary-table output. When set (curate variant omitted), consumers run a
-// single read-only pass and emit a CSV summary table instead of curated
-// DICOMs. One CSV row per unique value of lookups[rowKey].
+// Summary table the consumer builds from each file's `listing`: one CSV row
+// per unique value of lookups[rowKey].
 type TSummaryOutput = {
   // CSV path relative to the curation output root, e.g.
   // 'reports/series_summary.csv'.
@@ -410,28 +401,20 @@ type TSummaryOutput = {
   rowKey: string
 }
 
-type TMappingInputTwoPass = {
-  // two-pass: extract from listing.
-  type: 'listing'
-  collect: (
-    parser: Pick<TParser, 'getDicom' | 'getFilePathComp' | 'getFrom'>,
-  ) => {
-    lookups: { [lookupField: string]: string }
-    info: TMappingTwoPassInfo[]
-    collect: TMappingTwoPassCollect[]
-  }
-} & (
-  | {
-      // Curate variant: two-pass form / mapping, writes curated DICOMs.
-      mapping: TMappedValues
-      output?: never
-    }
-  | {
-      // Summary variant: read-only pass, writes a CSV summary table.
-      // `mapping` is mutually exclusive with `output` (enforced by the type).
-      output: TSummaryOutput
-      mapping?: never
-    }
+type TCollect = (
+  parser: Pick<TParser, 'getDicom' | 'getFilePathComp' | 'getFrom'>,
+) => {
+  lookups: { [lookupField: string]: string }
+  info: TMappingTwoPassInfo[]
+  collect: TMappingTwoPassCollect[]
+}
+
+// Keys combine in one run. `collect` is returned per file as `listing`, written
+// or not; `output` is a summary table built from `listing`, so needs `collect`.
+// composeSpecs replaces the whole object, so keep all keys in one spec part.
+type TAdditionalData = { mapping?: TMappedValues } & (
+  | { collect?: TCollect; output?: never }
+  | { collect: TCollect; output: TSummaryOutput }
 )
 
 type HPPrimitive =
@@ -455,11 +438,7 @@ export type TCurationSpecification<THost extends HostProps = HostProps> = {
   dicomPS315EOptions: TPs315Options | 'Off'
   inputPathPattern: string
   hostProps: THost
-  // Curation mapping input. `mapping` and the summary `output` are mutually
-  // exclusive: a 'load' or two-pass 'listing' spec carries `mapping` and
-  // writes curated DICOMs, while a summary 'listing' spec carries `output`
-  // and is read-only. Enforced at the type level by the member unions.
-  additionalData?: TMappingInputDirect | TMappingInputTwoPass
+  additionalData?: TAdditionalData
   excludedFiletypes?: string[]
   // Called with original (pre-mapping) DICOM tags. Return true to exclude (skip) the file.
   //

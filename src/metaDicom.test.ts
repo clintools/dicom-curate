@@ -9,7 +9,7 @@ function makeSpec(
   preExclude?: (parser: TParser) => boolean,
 ): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     inputPathPattern: 'study/subject',
     hostProps: {},
     dicomPS315EOptions: 'Off',

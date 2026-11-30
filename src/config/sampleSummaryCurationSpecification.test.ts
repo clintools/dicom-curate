@@ -5,43 +5,29 @@ import type { TCurationSpecification, TMappingOptions } from '../types'
 import { sampleSummaryCurationSpecification } from './sampleSummaryCurationSpecification'
 
 describe('sampleSummaryCurationSpecification', () => {
-  it('declares listing output and omits mapping (summary-table shape)', () => {
+  it('declares collect and output and omits mapping', () => {
     const spec = composeSpecs(sampleSummaryCurationSpecification())
 
-    expect(spec.additionalData?.type).toBe('listing')
-    // No CSV mapping -> consumers run single-pass summary mode.
     expect(spec.additionalData?.mapping).toBeUndefined()
-
-    const additionalData = spec.additionalData as {
-      type: 'listing'
-      output?: { path: string; rowKey: string }
-    }
-    expect(additionalData.output).toEqual({
+    expect(spec.additionalData?.output).toEqual({
       path: 'reports/series_summary.csv',
       rowKey: 'PerSeries',
     })
   })
 
   it('output.rowKey is a key of the lookups returned by collect()', () => {
-    const spec = composeSpecs(sampleSummaryCurationSpecification())
-    const additionalData = spec.additionalData as {
-      type: 'listing'
-      output: { rowKey: string }
-      collect: (parser: {
-        getDicom: (n: string) => any
-        getFilePathComp: (c: string | number | symbol) => string
-        getFrom: (s: string, i: string) => string | number
-      }) => { lookups: Record<string, string> }
-    }
+    const { collect, output } = composeSpecs(
+      sampleSummaryCurationSpecification(),
+    ).additionalData!
 
     const dummyParser = {
       getDicom: () => '',
       getFilePathComp: () => '',
       getFrom: () => '',
     }
-    const { lookups } = additionalData.collect(dummyParser)
+    const { lookups } = collect!(dummyParser)
 
-    expect(Object.keys(lookups)).toContain(additionalData.output.rowKey)
+    expect(Object.keys(lookups)).toContain(output!.rowKey)
   })
 
   it('produces a listing carrying lookups and the list-mode info marker', () => {
@@ -81,9 +67,9 @@ describe('sampleSummaryCurationSpecification', () => {
     expect(sop?.[2]).toBe('list')
   })
 
-  it('forbids a listing spec with both mapping and output (type-level)', () => {
+  it('combines mapping, collect and output, but output needs collect (type-level)', () => {
     const base = {
-      version: '3.0',
+      version: '4.0',
       hostProps: {},
       dicomPS315EOptions: 'Off',
       inputPathPattern: 'any',
@@ -92,39 +78,25 @@ describe('sampleSummaryCurationSpecification', () => {
       errors: () => [],
     } as const
 
-    // Valid: summary variant (output, no mapping).
-    const summary: TCurationSpecification = {
+    const combined: TCurationSpecification = {
       ...base,
       additionalData: {
-        type: 'listing',
+        mapping: {},
         collect: () => ({ lookups: {}, info: [], collect: [] }),
         output: { path: 'reports/summary.csv', rowKey: 'PerSeries' },
-      },
-    }
-
-    // Valid: curate variant (mapping, no output).
-    const curate: TCurationSpecification = {
-      ...base,
-      additionalData: {
-        type: 'listing',
-        collect: () => ({ lookups: {}, info: [], collect: [] }),
-        mapping: {},
       },
     }
 
     const illegal: TCurationSpecification = {
       ...base,
+      // @ts-expect-error output needs collect
       additionalData: {
-        type: 'listing',
-        collect: () => ({ lookups: {}, info: [], collect: [] }),
         mapping: {},
-        // @ts-expect-error mapping and output are mutually exclusive
         output: { path: 'reports/summary.csv', rowKey: 'PerSeries' },
       },
     }
 
-    expect(summary.additionalData?.type).toBe('listing')
-    expect(curate.additionalData?.type).toBe('listing')
-    expect(illegal.additionalData?.type).toBe('listing')
+    expect(combined.additionalData?.output).toBeDefined()
+    expect(illegal.additionalData?.collect).toBeUndefined()
   })
 })

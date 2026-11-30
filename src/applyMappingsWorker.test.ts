@@ -28,7 +28,7 @@ function serializedCsvOptions(
 ): TSerializedMappingOptions {
   return serializeMappingOptions({
     curationSpec: () => ({
-      version: '3.0',
+      version: '4.0',
       inputPathPattern: 'study/subject',
       hostProps: {},
       dicomPS315EOptions: 'Off',
@@ -43,8 +43,6 @@ function serializedCsvOptions(
             replace: (row: Row) => String(row.newId),
           },
         },
-        type: 'load',
-        collect: {},
       },
       outputFilePathComponents: () => ['out', 'subject', 'mapped.dcm'],
       errors: () => [],
@@ -57,7 +55,7 @@ function serializedCsvOptions(
 function serializedNoneOptions(): TSerializedMappingOptions {
   return serializeMappingOptions({
     curationSpec: () => ({
-      version: '3.0',
+      version: '4.0',
       inputPathPattern: 'study/subject',
       hostProps: {},
       dicomPS315EOptions: 'Off',
@@ -204,7 +202,7 @@ describe('applyMappingsWorker', () => {
       fileInfo: pathFileInfo(dcmPath, 'only/one', 'segment.dcm'),
       serializedMappingOptions: serializeMappingOptions({
         curationSpec: () => ({
-          version: '3.0',
+          version: '4.0',
           inputPathPattern: 'only/one',
           hostProps: {},
           dicomPS315EOptions: 'Off',
@@ -219,8 +217,6 @@ describe('applyMappingsWorker', () => {
                 replace: (row: Row) => String(row.newId),
               },
             },
-            type: 'load',
-            collect: {},
           },
           outputFilePathComponents: () => ['out', 'subject', 'mapped.dcm'],
           errors: (parser) => {
@@ -336,7 +332,7 @@ describe('applyMappingsWorker', () => {
       outputTarget: { directory: outDir },
       serializedMappingOptions: serializeMappingOptions({
         curationSpec: () => ({
-          version: '3.0',
+          version: '4.0',
           inputPathPattern: 'study/subject',
           hostProps: {},
           dicomPS315EOptions: 'Off',
@@ -362,7 +358,7 @@ describe('applyMappingsWorker', () => {
         outputTarget: { directory: outDir },
         serializedMappingOptions: serializeMappingOptions({
           curationSpec: () => ({
-            version: '3.0',
+            version: '4.0',
             inputPathPattern: 'study/subject',
             hostProps: {},
             dicomPS315EOptions: 'Off',

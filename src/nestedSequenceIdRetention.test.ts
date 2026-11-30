@@ -31,7 +31,7 @@ describe('Nested Sequence ID Retention Tests', () => {
   const createBasicMappingOptions = (): TMappingOptions => ({
     curationSpec: () => ({
       inputPathPattern: 'protocol/center/subject/timepoint/scan',
-      version: '3.0' as const,
+      version: '4.0' as const,
       hostProps: {},
       dicomPS315EOptions: {
         cleanDescriptorsOption: false,
@@ -120,7 +120,7 @@ describe('Nested Sequence ID Retention Tests', () => {
     const mappingOptions: TMappingOptions = {
       curationSpec: () => ({
         inputPathPattern: 'protocol/center/subject/timepoint/scan',
-        version: '3.0' as const,
+        version: '4.0' as const,
         hostProps: {},
         dicomPS315EOptions: {
           cleanDescriptorsOption: false,

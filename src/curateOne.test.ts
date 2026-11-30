@@ -81,7 +81,7 @@ describe('curateOne byte-identical output when no header changes', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -150,7 +150,7 @@ describe('curateOne skip paths', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -272,7 +272,7 @@ describe('curateOne PixelData preservation', () => {
   const pixelSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({ PatientName: 'ANON' }),
@@ -475,7 +475,7 @@ describe('curateOne PixelData preservation', () => {
     const noOpSpec: () => TCurationSpecification = () => ({
       inputPathPattern:
         'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-      version: '3.0',
+      version: '4.0',
       hostProps: {},
       dicomPS315EOptions: 'Off',
       modifyDicomHeader: () => ({}),
@@ -879,7 +879,7 @@ describe('curateOne preExclude and postExclude', () => {
     return () => ({
       inputPathPattern:
         'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-      version: '3.0',
+      version: '4.0',
       hostProps: {},
       dicomPS315EOptions: 'Off',
       modifyDicomHeader: () => ({}),
@@ -1115,7 +1115,7 @@ describe('curateOne upload ETag capture', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -1230,7 +1230,7 @@ describe('curateOne S3 output upload strategy', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -1408,7 +1408,7 @@ describe('curateOne custom uploader', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -1559,7 +1559,7 @@ describe('curateOne stream read failure during parse (regression #287)', () => {
   const noOpSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -1710,7 +1710,7 @@ describe('curateOne DICOMDIR pre-exclusion', () => {
   const dicomdirExcludingSpec: () => TCurationSpecification = () => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     modifyDicomHeader: () => ({}),
@@ -1800,7 +1800,7 @@ describe('curateOne Icon Image Sequence from dicom-synth fixtures (#331)', () =>
   const iconSpec = (): TCurationSpecification => ({
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
-    version: '3.0',
+    version: '4.0',
     hostProps: {},
     dicomPS315EOptions: 'Off',
     // A header change forces the re-serialised header + Pixel Data slice path.
