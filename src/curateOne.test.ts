@@ -11,7 +11,11 @@ import {
   TOP_PIXEL_BYTE,
   TOP_PIXEL_LENGTH,
 } from '../testutils/iconImageFixture'
-import { curateOne, NESTED_ENCAPSULATED_PIXEL_DATA_ERROR } from './curateOne'
+import {
+  curateOne,
+  EMPTY_OUTPUT_FILE_PATH_ERROR,
+  NESTED_ENCAPSULATED_PIXEL_DATA_ERROR,
+} from './curateOne'
 import { hash } from './hash'
 import type {
   TCurationSpecification,
@@ -143,6 +147,63 @@ describe('curateOne byte-identical output when no header changes', () => {
     // Mapping was still evaluated (not skipped like canSkip or 'none')
     expect(result.mappingRequired).toBe(true)
     expect(Object.keys(result.mappings!)).toHaveLength(0)
+  })
+})
+
+describe('curateOne empty output path', () => {
+  const emptyPathSpec: () => TCurationSpecification = () => ({
+    inputPathPattern: 'study/subject',
+    version: '4.0',
+    hostProps: {},
+    dicomPS315EOptions: 'Off',
+    modifyDicomHeader: () => ({}),
+    outputFilePathComponents: () => [],
+    errors: () => [],
+  })
+
+  const fileInfo = (): TFileInfo => {
+    const dataset = {
+      PatientID: 'P001',
+      Modality: 'CT',
+      SOPClassUID: '1.2.840.10008.5.1.4.1.1.2',
+      SOPInstanceUID: '1.2.3.4.5.6.7.8.9',
+    }
+    const dicomDict = new dcmjs.data.DicomDict({
+      '00020010': { vr: 'UI', Value: ['1.2.840.10008.1.2.1'] },
+      '00020002': { vr: 'UI', Value: [dataset.SOPClassUID] },
+      '00020003': { vr: 'UI', Value: [dataset.SOPInstanceUID] },
+    })
+    dicomDict.dict = dcmjs.data.DicomMetaDictionary.denaturalizeDataset(dataset)
+    const buffer = dicomDict.write({ allowInvalidVRLength: true })
+    return {
+      kind: 'blob',
+      blob: new Blob([buffer], { type: 'application/octet-stream' }),
+      path: 'study/subject',
+      name: 'test.dcm',
+      size: buffer.byteLength,
+    }
+  }
+
+  it('fails the file instead of writing it to the output root', async () => {
+    const result = await curateOne({
+      fileInfo: fileInfo(),
+      outputTarget: {},
+      mappingOptions: { curationSpec: emptyPathSpec, skipWrite: false },
+    })
+
+    expect(result.errors).toEqual([EMPTY_OUTPUT_FILE_PATH_ERROR])
+    expect(result.mappedBlob).toBeUndefined()
+    expect(result.outputFilePath).toBeUndefined()
+  })
+
+  it('does not fail a run that skips the write', async () => {
+    const result = await curateOne({
+      fileInfo: fileInfo(),
+      outputTarget: {},
+      mappingOptions: { curationSpec: emptyPathSpec, skipWrite: true },
+    })
+
+    expect(result.errors).toEqual([])
   })
 })
 

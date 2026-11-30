@@ -111,6 +111,11 @@ class TopLevelUntilTagReader extends dcmjs.async.AsyncDicomReader {
 export const NESTED_ENCAPSULATED_PIXEL_DATA_ERROR =
   'Encapsulated Pixel Data inside a sequence (e.g. Icon Image Sequence) cannot be re-encoded: remove the sequence or leave the header unmodified'
 
+// An empty path targets the output root itself: EISDIR on disk, and every file
+// onto the same object on S3 or HTTP.
+export const EMPTY_OUTPUT_FILE_PATH_ERROR =
+  'outputFilePathComponents returned an empty path: file not written'
+
 function hasNestedPixelData(
   dataset: dcmjs.DicomDataset,
   nested = false,
@@ -511,12 +516,18 @@ export async function curateOne({
       return clonedMapResults
     }
 
-    // Not written: the output would carry the compressed icon as native pixels.
-    if (wouldReencodeNestedEncapsulated) {
+    // Not written: a re-encoded header would carry the compressed icon as native
+    // pixels, and an empty path would target the output root.
+    const notWrittenError = wouldReencodeNestedEncapsulated
+      ? NESTED_ENCAPSULATED_PIXEL_DATA_ERROR
+      : !mappingOptions.skipWrite && !clonedMapResults.outputFilePath
+        ? EMPTY_OUTPUT_FILE_PATH_ERROR
+        : undefined
+    if (notWrittenError) {
       const { outputFilePath: _notWritten, ...unwritten } = clonedMapResults
       return {
         ...unwritten,
-        errors: [...unwritten.errors, NESTED_ENCAPSULATED_PIXEL_DATA_ERROR],
+        errors: [...unwritten.errors, notWrittenError],
         mappingRequired: true,
         fileInfo: {
           name: fileInfo.name,
