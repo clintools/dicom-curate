@@ -285,7 +285,26 @@ describe('composeSpecs equivalence tests', () => {
     const mapping = {
       id: { value: () => 'a', lookup: () => 'a', replace: () => 'b' },
     }
+    const collect = () => ({ lookups: {}, info: [], collect: [] })
     const output = { path: 'summary.csv', rowKey: 'SeriesInstanceUID' }
+
+    it('keeps keys set by different spec parts', () => {
+      const composed = composeSpecs([
+        { version: '4.0', additionalData: { mapping } },
+        { version: '4.0', additionalData: { collect, output } },
+      ])
+      expect(composed.additionalData).toEqual({ mapping, collect, output })
+    })
+
+    it('replaces only the keys a later part sets', () => {
+      const laterMapping = { id: { ...mapping.id, replace: () => 'c' } }
+      const composed = composeSpecs([
+        { version: '4.0', additionalData: { mapping, collect } },
+        { version: '4.0', additionalData: { mapping: laterMapping } },
+      ])
+      expect(composed.additionalData?.mapping).toBe(laterMapping)
+      expect(composed.additionalData?.collect).toBe(collect)
+    })
 
     // Cast: the type rejects both shapes; JS specs reach composeSpecs unchecked.
     it('rejects output without collect', () => {
