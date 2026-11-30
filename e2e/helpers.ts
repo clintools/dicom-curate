@@ -37,7 +37,7 @@ if (INPUT_DIR_NAME !== 'input') {
  */
 export function pathOrganizedSmokeSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     hostProps: { protocolNumber: 'e2e-smoke' },
     inputPathPattern: 'input/study/subject',
     dicomPS315EOptions: 'Off',
@@ -54,7 +54,7 @@ export function pathOrganizedSmokeSpec(): () => TCurationSpecification {
 /** PS3.15 de-id enabled; same path layout as pathOrganizedSmokeSpec. */
 export function ps315SmokeSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     hostProps: { protocolNumber: 'e2e-ps315' },
     inputPathPattern: 'input/study/subject',
     dicomPS315EOptions: {
@@ -80,7 +80,7 @@ export function ps315SmokeSpec(): () => TCurationSpecification {
 /** Minimal spec for flat input trees (e.g. batch fixture dirs). */
 export function flatSmokeSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     hostProps: { protocolNumber: 'e2e-smoke-flat' },
     inputPathPattern: '',
     dicomPS315EOptions: 'Off',

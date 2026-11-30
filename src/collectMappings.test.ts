@@ -9,7 +9,7 @@ function makeSpec(
   overrides: Partial<TCurationSpecification> = {},
 ): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     inputPathPattern: 'study/subject',
     hostProps: {},
     dicomPS315EOptions: 'Off',
@@ -216,10 +216,7 @@ describe('collectMappings listing', () => {
   function listingSpec(collect: ListingCollect): () => TCurationSpecification {
     return () =>
       makeSpec({
-        additionalData: {
-          type: 'listing',
-          collect,
-        } as TCurationSpecification['additionalData'],
+        additionalData: { collect },
       })()
   }
 

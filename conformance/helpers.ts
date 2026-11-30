@@ -31,7 +31,7 @@ export function publicBaselinePath(caseId: string): string {
 
 export function passthroughSpec(): () => TCurationSpecification {
   return () => ({
-    version: '3.0',
+    version: '4.0',
     inputPathPattern: 'any',
     hostProps: {},
     dicomPS315EOptions: 'Off',

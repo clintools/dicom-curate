@@ -6,7 +6,6 @@ export function sampleBatchCurationSpecification() {
     protocolNumber: 'Sample_Protocol_Number',
     activityProviderName: 'Sample_CRO',
     centerSubjectId: /^[A-Z]{2}\d{2}-\d{3}$/,
-    timepointNames: ['Visit 1', 'Visit 2', 'Visit 3'],
     // Folder "scan": the trial-specific/provider-assigned series name
     scanNames: ['3DT1 Sagittal', 'PET-Abdomen'],
   }
@@ -16,16 +15,9 @@ export function sampleBatchCurationSpecification() {
     inputPathPattern:
       'protocolNumber/activityProvider/centerSubjectId/timepoint/scan',
     additionalData: {
-      // collect from a csv file. A client can use regex to validate the input.
-      type: 'load',
-      collect: {
-        CURR_ID: hostProps.centerSubjectId,
-        StudyDescription: hostProps.timepointNames,
-        MAPPED_ID: /BLIND_\d+/,
-      },
-      // With this, can refer to mappings as parser.getMapping('blindedId')
+      // Mapped through the CSV passed as `table`; read with
+      // parser.getMapping('blindedId').
       mapping: {
-        // Using the CSV
         blindedId: {
           value: (parser) => parser.getDicom('PatientID'),
           lookup: (row) => row['CURR_ID'],
@@ -33,7 +25,7 @@ export function sampleBatchCurationSpecification() {
         },
       },
     },
-    version: '3.0',
+    version: '4.0',
     hostProps,
     // This specifies the standardized DICOM de-identification
     dicomPS315EOptions: {

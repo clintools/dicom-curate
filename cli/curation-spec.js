@@ -3,7 +3,7 @@
  * This pattern expects input files in: <input-dir>/<patient>/<study>/<series>/<file.dcm>
  */
 export default () => ({
-  version: '3.0',
+  version: '4.0',
   inputPathPattern: 'patient/study/series/file',
   modifyDicomHeader(parser) {
     return {

@@ -28,7 +28,7 @@ const testCsvMapping: TMappedValues = {
 function csvMappingOptions(csv: string): TSerializedMappingOptions {
   return serializeMappingOptions({
     curationSpec: () => ({
-      version: '3.0',
+      version: '4.0',
       inputPathPattern: 'study/subject',
       hostProps: {},
       dicomPS315EOptions: 'Off',
@@ -43,8 +43,6 @@ function csvMappingOptions(csv: string): TSerializedMappingOptions {
             replace: (row: Row) => String(row.newId),
           },
         },
-        type: 'load',
-        collect: {},
       },
       outputFilePathComponents: () => ['out', 'subject', 'mapped.dcm'],
       errors: () => [],
@@ -57,7 +55,7 @@ function csvMappingOptions(csv: string): TSerializedMappingOptions {
 function noneOptions(skipWrite: boolean): TSerializedMappingOptions {
   return serializeMappingOptions({
     curationSpec: () => ({
-      version: '3.0',
+      version: '4.0',
       inputPathPattern: 'study/subject',
       hostProps: {},
       dicomPS315EOptions: 'Off',

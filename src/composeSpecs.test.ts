@@ -185,7 +185,7 @@ describe('composeSpecs equivalence tests', () => {
 
   it('composeSpecs merges multiple specs correctly', () => {
     const baseSpec = {
-      version: '3.0',
+      version: '4.0',
       hostProps: { protocolNumber: 'Base_Protocol' },
       inputPathPattern: 'base/pattern',
       dicomPS315EOptions: {
@@ -209,7 +209,7 @@ describe('composeSpecs equivalence tests', () => {
     }
 
     const extendSpec = {
-      version: '3.0',
+      version: '4.0',
       hostProps: { activityProviderName: 'Extended_Provider' },
       dicomPS315EOptions: {
         cleanDescriptorsExceptions: ['StudyDescription'], // Should merge with base
@@ -281,6 +281,29 @@ describe('composeSpecs equivalence tests', () => {
     ])
   })
 
+  describe('additionalData composition', () => {
+    const mapping = {
+      id: { value: () => 'a', lookup: () => 'a', replace: () => 'b' },
+    }
+    const output = { path: 'summary.csv', rowKey: 'SeriesInstanceUID' }
+
+    // Cast: the type rejects both shapes; JS specs reach composeSpecs unchecked.
+    it('rejects output without collect', () => {
+      expect(() =>
+        composeSpecs({ version: '4.0', additionalData: { output } } as any),
+      ).toThrow('additionalData.output requires additionalData.collect')
+    })
+
+    it('rejects a collect that is a 3.0 column record', () => {
+      expect(() =>
+        composeSpecs({
+          version: '4.0',
+          additionalData: { collect: { CURR_ID: /^\w+$/ }, mapping },
+        } as any),
+      ).toThrow('additionalData.collect must be a function')
+    })
+  })
+
   describe('preExclude and postExclude composition', () => {
     const mockParser = {} as Partial<TParser> as TParser
     const mockPostParser = {
@@ -288,47 +311,47 @@ describe('composeSpecs equivalence tests', () => {
     } as Partial<TPostExcludeParser> as TPostExcludeParser
 
     it('preExclude is undefined when no spec defines it', () => {
-      const composed = composeSpecs({ version: '3.0' })
+      const composed = composeSpecs({ version: '4.0' })
       expect(composed.preExclude).toBeUndefined()
     })
 
     it('postExclude is undefined when no spec defines it', () => {
-      const composed = composeSpecs({ version: '3.0' })
+      const composed = composeSpecs({ version: '4.0' })
       expect(composed.postExclude).toBeUndefined()
     })
 
     it('preExclude from single spec is preserved as-is', () => {
       const filter = vi.fn().mockReturnValue(true)
-      const composed = composeSpecs({ version: '3.0', preExclude: filter })
+      const composed = composeSpecs({ version: '4.0', preExclude: filter })
       expect(composed.preExclude!(mockParser)).toBe(true)
       expect(filter).toHaveBeenCalledWith(mockParser)
     })
 
     it('postExclude from single spec is preserved as-is', () => {
       const filter = vi.fn().mockReturnValue(true)
-      const composed = composeSpecs({ version: '3.0', postExclude: filter })
+      const composed = composeSpecs({ version: '4.0', postExclude: filter })
       expect(composed.postExclude!(mockPostParser)).toBe(true)
       expect(filter).toHaveBeenCalledWith(mockPostParser)
     })
 
     it('preExclude: any spec returning true causes exclusion (logical OR)', () => {
-      const spec1 = { version: '3.0', preExclude: () => false }
-      const spec2 = { version: '3.0', preExclude: () => true }
-      const spec3 = { version: '3.0', preExclude: () => false }
+      const spec1 = { version: '4.0', preExclude: () => false }
+      const spec2 = { version: '4.0', preExclude: () => true }
+      const spec3 = { version: '4.0', preExclude: () => false }
       const composed = composeSpecs([spec1, spec2, spec3])
       expect(composed.preExclude!(mockParser)).toBe(true)
     })
 
     it('preExclude: all returning false does not exclude', () => {
-      const spec1 = { version: '3.0', preExclude: () => false }
-      const spec2 = { version: '3.0', preExclude: () => false }
+      const spec1 = { version: '4.0', preExclude: () => false }
+      const spec2 = { version: '4.0', preExclude: () => false }
       const composed = composeSpecs([spec1, spec2])
       expect(composed.preExclude!(mockParser)).toBe(false)
     })
 
     it('postExclude: any spec returning true causes exclusion (logical OR)', () => {
-      const spec1 = { version: '3.0', postExclude: () => false }
-      const spec2 = { version: '3.0', postExclude: () => true }
+      const spec1 = { version: '4.0', postExclude: () => false }
+      const spec2 = { version: '4.0', postExclude: () => true }
       const composed = composeSpecs([spec1, spec2])
       expect(composed.postExclude!(mockPostParser)).toBe(true)
     })
@@ -337,8 +360,8 @@ describe('composeSpecs equivalence tests', () => {
       const first = vi.fn().mockReturnValue(true)
       const second = vi.fn().mockReturnValue(false)
       const composed = composeSpecs([
-        { version: '3.0', preExclude: first },
-        { version: '3.0', preExclude: second },
+        { version: '4.0', preExclude: first },
+        { version: '4.0', preExclude: second },
       ])
       composed.preExclude!(mockParser)
       expect(first).toHaveBeenCalled()
@@ -349,8 +372,8 @@ describe('composeSpecs equivalence tests', () => {
       const first = vi.fn().mockReturnValue(true)
       const second = vi.fn().mockReturnValue(false)
       const composed = composeSpecs([
-        { version: '3.0', postExclude: first },
-        { version: '3.0', postExclude: second },
+        { version: '4.0', postExclude: first },
+        { version: '4.0', postExclude: second },
       ])
       composed.postExclude!(mockPostParser)
       expect(first).toHaveBeenCalled()
@@ -360,8 +383,8 @@ describe('composeSpecs equivalence tests', () => {
     it('preExclude: spec with filter + spec without → filter still applied', () => {
       const filter = vi.fn().mockReturnValue(true)
       const composed = composeSpecs([
-        { version: '3.0', preExclude: filter },
-        { version: '3.0' },
+        { version: '4.0', preExclude: filter },
+        { version: '4.0' },
       ])
       expect(composed.preExclude!(mockParser)).toBe(true)
       expect(filter).toHaveBeenCalledOnce()
@@ -370,8 +393,8 @@ describe('composeSpecs equivalence tests', () => {
     it('postExclude: spec without filter + spec with filter → filter still applied', () => {
       const filter = vi.fn().mockReturnValue(true)
       const composed = composeSpecs([
-        { version: '3.0' },
-        { version: '3.0', postExclude: filter },
+        { version: '4.0' },
+        { version: '4.0', postExclude: filter },
       ])
       expect(composed.postExclude!(mockPostParser)).toBe(true)
       expect(filter).toHaveBeenCalledOnce()
@@ -388,8 +411,8 @@ describe('composeSpecs equivalence tests', () => {
         return false
       })
       const composed = composeSpecs([
-        { version: '3.0', preExclude: first },
-        { version: '3.0', preExclude: second },
+        { version: '4.0', preExclude: first },
+        { version: '4.0', preExclude: second },
       ])
       composed.preExclude!(mockParser)
       expect(callOrder).toEqual([1, 2])
@@ -406,8 +429,8 @@ describe('composeSpecs equivalence tests', () => {
         return false
       })
       const composed = composeSpecs([
-        { version: '3.0', postExclude: first },
-        { version: '3.0', postExclude: second },
+        { version: '4.0', postExclude: first },
+        { version: '4.0', postExclude: second },
       ])
       composed.postExclude!(mockPostParser)
       expect(callOrder).toEqual([1, 2])
@@ -415,17 +438,17 @@ describe('composeSpecs equivalence tests', () => {
   })
 
   it('composeSpecs validates version consistency', () => {
-    const spec1 = { version: '3.0' }
+    const spec1 = { version: '4.0' }
     const spec2 = { version: '2.0' }
 
     expect(() => composeSpecs([spec1, spec2])).toThrow(
-      "All curation specification versions must be '3.0'",
+      "All curation specification versions must be '4.0'",
     )
   })
 
   it('composeSpecs handles PS3.15 options merging correctly', () => {
     const spec1 = {
-      version: '3.0',
+      version: '4.0',
       dicomPS315EOptions: {
         cleanDescriptorsOption: true,
         cleanDescriptorsExceptions: ['SeriesDescription'],
@@ -439,7 +462,7 @@ describe('composeSpecs equivalence tests', () => {
     }
 
     const spec2 = {
-      version: '3.0',
+      version: '4.0',
       dicomPS315EOptions: {
         cleanDescriptorsExceptions: ['StudyDescription'],
         retainPatientCharacteristicsOption: false as const,
@@ -456,7 +479,7 @@ describe('composeSpecs equivalence tests', () => {
 
   it('composeSpecs handles "Off" PS3.15 options correctly', () => {
     const spec1 = {
-      version: '3.0',
+      version: '4.0',
       dicomPS315EOptions: {
         cleanDescriptorsOption: true,
         cleanDescriptorsExceptions: ['SeriesDescription'],
@@ -464,7 +487,7 @@ describe('composeSpecs equivalence tests', () => {
     }
 
     const spec2 = {
-      version: '3.0',
+      version: '4.0',
       dicomPS315EOptions: 'Off' as const,
     }
 
@@ -476,7 +499,7 @@ describe('composeSpecs equivalence tests', () => {
   it('composeSpecs does not mutate global defaultSpec across multiple calls', () => {
     // Regression test: ensures defaultSpec is not mutated when called repeatedly
     const spec = {
-      version: '3.0',
+      version: '4.0',
       modifyDicomHeader: () => ({ PatientName: 'Test' }),
       errors: () => [['Test error', false] as [string, boolean]],
     }

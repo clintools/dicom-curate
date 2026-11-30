@@ -58,7 +58,7 @@ const WORKER_COUNT = Math.max(1, Math.min(cpus().length || 1, 8))
 
 function minimalSpec() {
   return {
-    version: '3.0' as const,
+    version: '4.0' as const,
     hostProps: {
       protocolNumber: 'scanner-counting-test',
     },
