@@ -53,7 +53,7 @@ describe('curateDict: date offsets should only affect instance data, not scanner
   ): TMappingOptions => ({
     curationSpec: () => ({
       inputPathPattern: 'protocol/center/subject/timepoint/scan',
-      version: '3.0' as const,
+      version: '4.0' as const,
       hostProps: {},
       dicomPS315EOptions: {
         cleanDescriptorsOption: false,

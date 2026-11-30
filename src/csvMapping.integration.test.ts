@@ -1,9 +1,6 @@
 /**
- * Direct CSV-load mapping (`additionalData.type: 'load'`) driven through
- * `curateMany` — a caller-supplied `table` joined per file.
- *
- * NOT the two-pass flow: that is `type: 'listing'`, which derives its mapping
- * from a first read-only pass.
+ * Direct CSV-load mapping driven through `curateMany` — a caller-supplied
+ * `table` joined per file.
  *
  * `applyMappingsWorker.test.ts` already exercises the mapping worker against a
  * real worker, but one file per run — so it cannot detect mis-attribution. The
@@ -25,7 +22,7 @@ const mappedId = (i: number) => `NEW-${String(i).padStart(4, '0')}`
 describe('direct CSV-load mapping through real workers', () => {
   const workspace = useWorkspaces()
 
-  it('binds each CSV row to its own file across a concurrent batch', async () => {
+  it('binds each CSV row and listing to its own file across a concurrent batch', async () => {
     const { inputDir, outputDir } = workspace()
     const count = 12
     const written = await writeImages(inputDir, count)
@@ -67,6 +64,15 @@ describe('direct CSV-load mapping through real workers', () => {
       }),
     )
     expect(actual).toEqual(expected)
+
+    // The same write run returns each file's listing.
+    expect(listFilesRecursive(outputDir)).toHaveLength(count)
+    const listings = new Map(
+      results.map((r) => [r.fileInfo?.name, r.listing?.lookups]),
+    )
+    expect(listings).toEqual(
+      new Map(written.map((w) => [w.name, { PatientID: w.patientId }])),
+    )
   })
 
   it('fails only the unmapped files and still writes the mapped ones', async () => {

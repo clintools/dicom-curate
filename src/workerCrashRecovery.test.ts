@@ -101,7 +101,7 @@ function queuedFile(name: string) {
 
 function minimalSpec() {
   return {
-    version: '3.0' as const,
+    version: '4.0' as const,
     hostProps: {
       protocolNumber: 'crash-recovery-test',
     },
