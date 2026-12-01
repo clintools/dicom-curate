@@ -1048,7 +1048,7 @@ async function createMappingWorker(): Promise<Worker> {
     // Any message from a worker means mapping progress is being made.
     // Recorded before the lookup/upload branches below so a consumer upload
     // that generates message traffic isn't mistaken for a hung worker -- a
-    // single upload that stays completely silent for the full 10 minutes
+    // single upload that stays completely silent for the full stall timeout
     // still trips the watchdog, since there's no per-upload progress signal
     // to hook here.
     lastMappingProgressTime = Date.now()

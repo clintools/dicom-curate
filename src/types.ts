@@ -65,6 +65,11 @@ export type OrganizeOptions = {
   // Defaults to the platform's hardware concurrency (capped at 8).
   // Reducing this limits peak memory usage at the cost of slower throughput.
   workerCount?: number
+  // Silence (ms) before the stall watchdog recovers stuck mapping workers, or
+  // fails the run if setup or the scan goes quiet. An integer of at least 1000;
+  // default 10 min. Keep it above the slowest file's map and upload plus 40 s
+  // of upload retries. Throttled timers in a hidden tab stretch it to ~10 min.
+  stallTimeoutMs?: number
   /**
    * Custom uploader for resumable / chunked uploads.
    * Mutually exclusive with outputEndpoint.
@@ -483,10 +488,10 @@ type TProgressMessageBase = {
   // Whether the directory scan has finished. Until it has, `totalFiles` is a
   // lower bound the scanner is still revising, not an exact denominator.
   scanComplete?: boolean
-  // Gaps of over 3 min between the stall watchdog's 60 s checks, from
-  // suspension, timer throttling or a blocked main thread; excluded from stall
-  // detection. Absent until the first one. Shorter delays are also excluded but
-  // not reported. `totalMs` sums each reported gap in full.
+  // Gaps of over 3 min between stall watchdog checks, from suspension, timer
+  // throttling or a blocked main thread; excluded from stall detection. Absent
+  // until the first one. Shorter delays are also excluded but not reported.
+  // `totalMs` sums each reported gap in full.
   suspensions?: { count: number; totalMs: number }
 }
 

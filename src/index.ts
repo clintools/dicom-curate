@@ -358,6 +358,19 @@ function queueUrlsForMapping(
   dispatchMappingJobs()
 }
 
+const DEFAULT_STALL_TIMEOUT_MS = 10 * 60_000
+const MIN_STALL_TIMEOUT_MS = 1_000
+
+/** Whole minutes as minutes, otherwise seconds: "10 minutes", "20 seconds". */
+function describeDuration(ms: number): string {
+  if (ms % 60_000 === 0) {
+    const minutes = ms / 60_000
+    return `${minutes} minute${minutes === 1 ? '' : 's'}`
+  }
+  const seconds = ms / 1000
+  return `${seconds} second${seconds === 1 ? '' : 's'}`
+}
+
 async function curateMany(
   organizeOptions: OrganizeOptions,
   onProgress?: ProgressCallback,
@@ -366,6 +379,19 @@ async function curateMany(
   if (organizeOptions.signal?.aborted) {
     return Promise.reject(
       new DOMException('The operation was aborted.', 'AbortError'),
+    )
+  }
+  const { stallTimeoutMs = DEFAULT_STALL_TIMEOUT_MS } = organizeOptions
+  // Rejected rather than clamped, like workerCount: a tiny or NaN timeout
+  // recovers every busy worker on the first check.
+  if (
+    !Number.isInteger(stallTimeoutMs) ||
+    stallTimeoutMs < MIN_STALL_TIMEOUT_MS
+  ) {
+    return Promise.reject(
+      new Error(
+        `stallTimeoutMs must be an integer of at least ${MIN_STALL_TIMEOUT_MS}, received ${stallTimeoutMs}`,
+      ),
     )
   }
 
@@ -382,12 +408,17 @@ async function curateMany(
     const signal = organizeOptions.signal
 
     // Stall watchdog: if there's outstanding work and no progress relevant to
-    // it for 10 minutes, recover any stuck workers (counting their in-flight
-    // files as mapping errors) and re-pump the dispatch loop. Guards against
-    // crashes no handler sees (e.g. OOM kills) and against a lost dispatch.
-    const STALL_TIMEOUT_MS = 10 * 60 * 1000
-    const STALL_CHECK_INTERVAL_MS = 60_000
-    const SUSPENSION_GAP_MS = 3 * STALL_CHECK_INTERVAL_MS
+    // it for the stall timeout, recover any stuck workers (counting their
+    // in-flight files as mapping errors) and re-pump the dispatch loop. Guards
+    // against crashes no handler sees (e.g. OOM kills) and against a lost
+    // dispatch.
+    const STALL_TIMEOUT_MS = stallTimeoutMs
+    // A tenth of a short timeout, so a check never overshoots it by much.
+    const STALL_CHECK_INTERVAL_MS = Math.min(60_000, STALL_TIMEOUT_MS / 10)
+    const stallTimeout = describeDuration(STALL_TIMEOUT_MS)
+    // Fixed rather than scaled with the interval: a short timeout's interval
+    // would report a hidden tab's routine 1 s timer throttling as suspensions.
+    const SUSPENSION_GAP_MS = 3 * 60_000
     let lastTickTime = Date.now()
     let suspensionCount = 0
     let suspendedMs = 0
@@ -438,7 +469,7 @@ async function curateMany(
       if (now - relevantProgressTime <= STALL_TIMEOUT_MS) return
 
       console.error(
-        `Stall detected: no ${mappingWorkOutstanding ? 'mapping' : 'scan'} progress for 10 minutes (${workersActive} worker(s) active, ${queueLength} file(s) queued, ${pendingReplacements} replacement(s) pending, scan ${scanFinished ? 'finished' : 'in progress'}).`,
+        `Stall detected: no ${mappingWorkOutstanding ? 'mapping' : 'scan'} progress for ${stallTimeout} (${workersActive} worker(s) active, ${queueLength} file(s) queued, ${pendingReplacements} replacement(s) pending, scan ${scanFinished ? 'finished' : 'in progress'}).`,
       )
 
       if (!mappingWorkOutstanding) {
@@ -446,14 +477,14 @@ async function curateMany(
         // and nothing queued: there is no worker to recover and no file to
         // re-dispatch, so the loop below and the re-pump can do nothing. The
         // scanner is not paused either — backpressure only pauses it while the
-        // queue is full, which would have made mapping work outstanding. Ten
-        // minutes of silence in that state means it is never coming back, and
-        // waiting forever is the failure this watchdog exists to end.
+        // queue is full, which would have made mapping work outstanding.
+        // Silence for the stall timeout in that state means it is never coming
+        // back, and waiting forever is the failure this watchdog exists to end.
         failRun(
           new Error(
             scanRequested
-              ? 'Scan worker stopped reporting progress for 10 minutes'
-              : 'No mapping work and no directory scan in progress for 10 minutes',
+              ? `Scan worker stopped reporting progress for ${stallTimeout}`
+              : `No mapping work and no directory scan in progress for ${stallTimeout}`,
           ),
         )
         return
@@ -470,7 +501,7 @@ async function curateMany(
           // unavailable in Node.js < 23. The onerror handler only reads
           // event.message via duck-typing so a plain object suffices.
           worker.onerror({
-            message: 'Worker stalled (no response for 10 minutes)',
+            message: `Worker stalled (no response for ${stallTimeout})`,
           } as unknown as ErrorEvent)
         }
       }
