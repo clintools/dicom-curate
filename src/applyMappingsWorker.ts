@@ -44,8 +44,8 @@ fixupNodeWorkerEnvironment()
   })
   .catch((error) => {
     // Without an environment the worker can never process messages, so
-    // dispatched files would vanish until the watchdog notices 10 minutes
-    // later. 'initError' tells the pool to drop it and account any file
+    // dispatched files would vanish until the stall watchdog notices.
+    // 'initError' tells the pool to drop it and account any file
     // already in flight; the log carries the reason, visible only here.
     const message = `Failed to initialize mapping worker environment: ${
       error instanceof Error ? error.message : String(error)
