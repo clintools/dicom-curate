@@ -1,3 +1,10 @@
+# [0.46.0](https://github.com/clintools/dicom-curate/compare/v0.45.0...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* let callers set the stall watchdog timeout ([28041d2](https://github.com/clintools/dicom-curate/commit/28041d28946b6186eab2e6b8b3d0742749b4918a))
+
 # [0.45.0](https://github.com/clintools/dicom-curate/compare/v0.44.0...v0.45.0) (2026-11-24)
 
 
