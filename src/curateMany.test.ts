@@ -730,46 +730,48 @@ describe('curateMany', () => {
     }
   })
 
+  /**
+   * Last progress at the moment the run started, shifted like the real pool.
+   * Busy: one worker mapping with the scan finished. Otherwise: nothing
+   * mapping, scan still running.
+   */
+  function stubPool({ busy }: { busy: boolean }) {
+    const pool = vi.mocked(mappingWorkerPool)
+    let lastProgress = Date.now()
+    const worker = { onerror: vi.fn() }
+    pool.getLastMappingProgressTime.mockImplementation(() => lastProgress)
+    pool.getLastScanProgressTime.mockImplementation(() => lastProgress)
+    pool.shiftProgressTimestamps.mockImplementation((ms) => {
+      lastProgress = Math.min(lastProgress + ms, Date.now())
+    })
+    pool.getWorkersActive.mockReturnValue(busy ? 1 : 0)
+    pool.isDirectoryScanFinished.mockReturnValue(busy)
+    pool.getPendingReplacements.mockReturnValue(0)
+    pool.getWorkerCurrentFile.mockReturnValue(
+      new Map(busy ? [[worker as unknown as Worker, {} as TFileInfo]] : []),
+    )
+    return worker
+  }
+
+  function startHttpRun(
+    signal: AbortSignal,
+    onProgress = vi.fn<(msg: TProgressMessage) => void>(),
+    options: { stallTimeoutMs?: number } = {},
+  ) {
+    return curateMany(
+      {
+        inputType: 'http',
+        inputUrls: ['https://example.com/file.dcm'],
+        curationSpec: 'none',
+        signal,
+        ...options,
+      } as any,
+      onProgress,
+    )
+  }
+
   describe('page suspension', () => {
     const SUSPENSION_MS = 15 * 60_000
-
-    /**
-     * Last progress at the moment the run started, shifted like the real pool.
-     * Busy: one worker mapping with the scan finished. Otherwise: nothing
-     * mapping, scan still running.
-     */
-    function stubPool({ busy }: { busy: boolean }) {
-      const pool = vi.mocked(mappingWorkerPool)
-      let lastProgress = Date.now()
-      const worker = { onerror: vi.fn() }
-      pool.getLastMappingProgressTime.mockImplementation(() => lastProgress)
-      pool.getLastScanProgressTime.mockImplementation(() => lastProgress)
-      pool.shiftProgressTimestamps.mockImplementation((ms) => {
-        lastProgress = Math.min(lastProgress + ms, Date.now())
-      })
-      pool.getWorkersActive.mockReturnValue(busy ? 1 : 0)
-      pool.isDirectoryScanFinished.mockReturnValue(busy)
-      pool.getPendingReplacements.mockReturnValue(0)
-      pool.getWorkerCurrentFile.mockReturnValue(
-        new Map(busy ? [[worker as unknown as Worker, {} as TFileInfo]] : []),
-      )
-      return worker
-    }
-
-    function startHttpRun(
-      signal: AbortSignal,
-      onProgress = vi.fn<(msg: TProgressMessage) => void>(),
-    ) {
-      return curateMany(
-        {
-          inputType: 'http',
-          inputUrls: ['https://example.com/file.dcm'],
-          curationSpec: 'none',
-          signal,
-        } as any,
-        onProgress,
-      )
-    }
 
     function nextForwardedSuspensions(
       onProgress: MockedFunction<(msg: TProgressMessage) => void>,
@@ -931,6 +933,112 @@ describe('curateMany', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+  })
+
+  describe('stall timeout', () => {
+    it('recovers a stuck worker at a shorter timeout', async () => {
+      vi.useFakeTimers()
+      try {
+        const worker = stubPool({ busy: true })
+        const controller = new AbortController()
+        const promise = startHttpRun(controller.signal, undefined, {
+          stallTimeoutMs: 20_000,
+        })
+        await flushAsyncSetup()
+
+        vi.advanceTimersByTime(20_000)
+        expect(worker.onerror).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(2_000)
+        expect(worker.onerror).toHaveBeenCalledWith({
+          message: 'Worker stalled (no response for 20 seconds)',
+        })
+
+        controller.abort()
+        await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not report 1 s timer throttling in a hidden tab as suspensions', async () => {
+      vi.useFakeTimers()
+      try {
+        stubPool({ busy: true })
+        const controller = new AbortController()
+        const onProgress = vi.fn<(msg: TProgressMessage) => void>()
+        const promise = startHttpRun(controller.signal, onProgress, {
+          stallTimeoutMs: 1_000,
+        })
+        await flushAsyncSetup()
+
+        // Checks are due every 100 ms but arrive 1 s apart.
+        for (let tick = 0; tick < 5; tick++) {
+          vi.setSystemTime(Date.now() + 900)
+          vi.advanceTimersByTime(100)
+        }
+
+        capturedProgressCallback!({ response: 'progress' })
+        expect(onProgress.mock.lastCall![0].suspensions).toBeUndefined()
+
+        controller.abort()
+        await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('fails a silent scan at a shorter timeout', async () => {
+      const scanWorker = makeMockScanWorker()
+      ;(
+        workerModule.createWorker as MockedFunction<
+          typeof workerModule.createWorker
+        >
+      ).mockResolvedValueOnce(scanWorker as unknown as Worker)
+
+      vi.useFakeTimers()
+      try {
+        stubPool({ busy: false })
+        const promise = curateMany({
+          inputType: 'path',
+          inputDirectory: '/tmp/curate-many-test',
+          curationSpec: 'none',
+          stallTimeoutMs: 20_000,
+        } as any)
+        const settledWith = vi.fn()
+        promise.catch(settledWith)
+        await flushTicks()
+
+        vi.advanceTimersByTime(20_000)
+        await flushTicks()
+        expect(settledWith).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(2_000)
+        await expect(promise).rejects.toThrow(
+          'Scan worker stopped reporting progress for 20 seconds',
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      0,
+      -1,
+      999,
+      1234.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ])('rejects a stall timeout of %s', async (stallTimeoutMs) => {
+      await expect(
+        startHttpRun(new AbortController().signal, undefined, {
+          stallTimeoutMs,
+        }),
+      ).rejects.toThrow(
+        `stallTimeoutMs must be an integer of at least 1000, received ${stallTimeoutMs}`,
+      )
+      expect(workerModule.createWorker).not.toHaveBeenCalled()
     })
   })
 })
