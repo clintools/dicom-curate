@@ -3,10 +3,12 @@ import type { TCurationSpecification } from '../types'
 /*
  * Sample of a summary-table curation specification.
  *
- * This is a single-pass, read-only spec: it declares `additionalData.output`
- * and omits `additionalData.mapping`. Consumers (e.g. MedEx) detect this shape
- * and, instead of writing curated DICOMs, aggregate the per-file `listing`
- * data into a CSV summary table written to `output.path`.
+ * It declares `additionalData.output`, so consumers aggregate the per-file
+ * `listing` into a CSV summary table written to `output.path`. Run it with
+ * skipWrite: de-identification is off, so a write run either fails on the empty
+ * output path or, with skipModifications, copies each original file unchanged.
+ * A spec that does write curated DICOMs returns the summary data in the same
+ * run.
  *
  * One CSV row is emitted per unique value of `lookups[output.rowKey]`
  * (here, per unique SeriesInstanceUID). The CSV columns are the `info`
@@ -25,7 +27,6 @@ export function sampleSummaryCurationSpecification(): TCurationSpecification {
     inputPathPattern: 'any',
 
     additionalData: {
-      type: 'listing',
       collect: (parser) => ({
         lookups: {
           PerSeries: parser.getDicom('SeriesInstanceUID'),
@@ -44,10 +45,9 @@ export function sampleSummaryCurationSpecification(): TCurationSpecification {
         path: 'reports/series_summary.csv',
         rowKey: 'PerSeries',
       },
-      // No `mapping` => single pass, write CSV summary instead of DICOMs.
     },
 
-    version: '3.0',
+    version: '4.0',
     hostProps,
 
     // No de-identification or header modification in summary mode.

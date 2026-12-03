@@ -61,7 +61,7 @@ export function composedSpec(): SpecPart<THostProps, Ctx>[] {
           // Make hostProps available to subsequent SpecParts
           hostProps,
         },
-        spec: { version: '3.0', hostProps },
+        spec: { version: '4.0', hostProps },
       }
     },
 
@@ -83,7 +83,7 @@ export function composedSpec(): SpecPart<THostProps, Ctx>[] {
       return {
         ctx: { centerSubjectId, timepointName, protocolNumber },
         spec: {
-          version: '3.0',
+          version: '4.0',
           // We might use a subset of the identifiers captured here.
           inputPathPattern:
             'protocolNumber/siteId/centerSubjectId/timepoint/procedure/scanStatus/zippedName',
@@ -97,7 +97,7 @@ export function composedSpec(): SpecPart<THostProps, Ctx>[] {
       return {
         ctx: { centerSubjectIdPattern },
         spec: {
-          version: '3.0',
+          version: '4.0',
           // This specifies the standardized DICOM de-identification
           dicomPS315EOptions: {
             cleanDescriptorsOption: true,

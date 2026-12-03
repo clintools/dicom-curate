@@ -215,9 +215,9 @@ export function composeSpecs(
       final.excludedFiletypes = [...prev, ...next]
     }
 
-    // additionalData: latter wins (replace)
+    // additionalData: key-wise, latter wins per key
     if (spec.additionalData !== undefined) {
-      final.additionalData = spec.additionalData
+      final.additionalData = { ...final.additionalData, ...spec.additionalData }
     }
 
     if (spec.modifyDicomHeader) {
@@ -260,6 +260,22 @@ export function composeSpecs(
 
   // dicomPS315EOptions: handle 'Off' vs object with special array rules
   final.dicomPS315EOptions = mergePs315(ps315Chain)
+
+  // The type enforces both for TypeScript specs; JS specs reach here unchecked.
+  const { additionalData } = final
+  if (
+    additionalData?.collect !== undefined &&
+    typeof additionalData.collect !== 'function'
+  ) {
+    throw new Error(
+      'additionalData.collect must be a function — a spec 3.0 column record has no 4.0 equivalent; remove it.',
+    )
+  }
+  if (additionalData?.output && !additionalData.collect) {
+    throw new Error(
+      'additionalData.output requires additionalData.collect — the summary is built from the per-file listing.',
+    )
+  }
 
   return final
 }

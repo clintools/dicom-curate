@@ -90,8 +90,8 @@ export default function collectMappings(
     mapResults.errors.push(preExcludeError)
   }
 
-  // Return listing for the "two-pass add mapping" scenario
-  if (finalSpec.additionalData?.type === 'listing') {
+  // Not gated on skipWrite: a write run returns the listing too.
+  if (finalSpec.additionalData?.collect) {
     const { lookups, info, collect } = finalSpec.additionalData.collect(parser)
     const collectByValue = collect.map((item) => {
       const [, , lookupField] = item

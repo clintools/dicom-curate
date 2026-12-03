@@ -175,36 +175,7 @@ describe('curateMany', () => {
     expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
   })
 
-  it('rejects when a summary spec (additionalData.output) runs without skipWrite', async () => {
-    ;(
-      composeSpecsModule.composeSpecs as MockedFunction<
-        typeof composeSpecsModule.composeSpecs
-      >
-    ).mockReturnValueOnce({
-      dicomPS315EOptions: 'Off',
-      additionalData: {
-        type: 'listing',
-        collect: () => ({ lookups: {}, info: [], collect: [] }),
-        output: { path: 'reports/summary.csv', rowKey: 'PerSeries' },
-      },
-    } as any)
-
-    await expect(
-      curateMany({
-        inputType: 'http',
-        inputUrls: ['https://example.com/file.dcm'],
-        curationSpec: () => ({}),
-        // skipWrite omitted -> defaults to false -> must reject
-      } as any),
-    ).rejects.toThrow(
-      'additionalData.output (summary-table mode) requires skipWrite: true',
-    )
-
-    expect(mappingWorkerPool.setMappingWorkerOptions).not.toHaveBeenCalled()
-    expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
-  })
-
-  it('accepts a summary spec (additionalData.output) when skipWrite is true', async () => {
+  it('accepts a spec with additionalData.output on a write run', async () => {
     ;(
       composeSpecsModule.composeSpecs as MockedFunction<
         typeof composeSpecsModule.composeSpecs
@@ -212,6 +183,7 @@ describe('curateMany', () => {
     ).mockReturnValue({
       dicomPS315EOptions: 'Off',
       additionalData: {
+        // A leftover 3.0 discriminant is ignored, not read as summary-only.
         type: 'listing',
         collect: () => ({ lookups: {}, info: [], collect: [] }),
         output: { path: 'reports/summary.csv', rowKey: 'PerSeries' },
@@ -222,14 +194,16 @@ describe('curateMany', () => {
       inputType: 'http',
       inputUrls: ['https://example.com/file.dcm'],
       curationSpec: () => ({}),
-      skipWrite: true,
+      skipWrite: false,
     } as any)
 
     await flushAsyncSetup()
     emitDone()
     await expect(promise).resolves.toBeDefined()
 
-    expect(mappingWorkerPool.setMappingWorkerOptions).toHaveBeenCalled()
+    expect(mappingWorkerPool.setMappingWorkerOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ skipWrite: false }),
+    )
   })
 
   it('rejects with AbortError if aborted while async setup is still in progress', async () => {

@@ -2,15 +2,12 @@ import type { TCurationSpecification } from '../types'
 
 /*
  * Sample of a 2-pass curation specification.
- * First pass: collect the mapping input from the listing
- * Second pass: load the mapping output from the CSV file
+ * First pass: build the mapping form from each file's `listing`.
+ * Second pass: map through the completed form, passed as `table`.
  *
- * First pass to be called without getMapping() calls:
- * firstPassSpec() { return {
- *   ...sample2PassCurationSpecification(),
- *   modifyDicomHeaders(parser) { return {}},
- *   errors(parser) { return [] },
- * }}
+ * Run the first pass with skipWrite, skipModifications and skipValidation:
+ * with no table, getMapping is undefined, and those flags skip every hook
+ * that calls it. The second pass still returns `listing`.
  */
 export function sample2PassCurationSpecification(): TCurationSpecification {
   const hostProps = {
@@ -27,9 +24,6 @@ export function sample2PassCurationSpecification(): TCurationSpecification {
     inputPathPattern: 'any',
 
     additionalData: {
-      // type listing is to collect the mapping input in a first pass.
-      type: 'listing',
-      // function if firstPass
       collect: (parser) => {
         const lookups = {
           PatNamePatId: ['PatientName', 'PatientID']
@@ -66,9 +60,8 @@ export function sample2PassCurationSpecification(): TCurationSpecification {
           ],
         }
       },
-      // With this, can refer to mappings as parser.getMapping('blindedId')
+      // Read with parser.getMapping('centerSubjectId') etc.
       mapping: {
-        // firstPass situation
         centerSubjectId: {
           value: (parser) =>
             ['PatientName', 'PatientID'].map(parser.getDicom).join('='),
@@ -94,7 +87,7 @@ export function sample2PassCurationSpecification(): TCurationSpecification {
       },
     },
 
-    version: '3.0',
+    version: '4.0',
     hostProps,
 
     // This specifies the standardized DICOM de-identification
