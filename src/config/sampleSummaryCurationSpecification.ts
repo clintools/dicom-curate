@@ -5,10 +5,9 @@ import type { TCurationSpecification } from '../types'
  *
  * It declares `additionalData.output`, so consumers aggregate the per-file
  * `listing` into a CSV summary table written to `output.path`. Run it with
- * `outputs: { files: false }`: de-identification is off, so a write run either
- * fails on the empty output path or, with `files: 'original'`, copies each
- * original file unchanged. A spec that does write curated DICOMs returns the
- * summary data in the same run.
+ * `outputs: { files: false }`: de-identification is off and there is no mapping,
+ * so curateMany rejects a run that leaves `files` unset. A spec that does write
+ * curated DICOMs returns the summary data in the same run.
  *
  * One CSV row is emitted per unique value of `lookups[output.rowKey]`
  * (here, per unique SeriesInstanceUID). The CSV columns are the `info`
