@@ -175,6 +175,20 @@ describe('curateMany', () => {
     expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
   })
 
+  it('rejects a removed skip flag without dispatching', async () => {
+    await expect(
+      curateMany({
+        inputType: 'http',
+        inputUrls: ['https://example.com/file.dcm'],
+        curationSpec: 'none',
+        skipWrite: true,
+      } as any),
+    ).rejects.toThrow('skipWrite is not supported')
+
+    expect(mappingWorkerPool.setMappingWorkerOptions).not.toHaveBeenCalled()
+    expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
+  })
+
   it('accepts a spec with additionalData.output on a write run', async () => {
     ;(
       composeSpecsModule.composeSpecs as MockedFunction<
@@ -194,7 +208,7 @@ describe('curateMany', () => {
       inputType: 'http',
       inputUrls: ['https://example.com/file.dcm'],
       curationSpec: () => ({}),
-      skipWrite: false,
+      outputs: { files: 'curated' },
     } as any)
 
     await flushAsyncSetup()
@@ -202,7 +216,7 @@ describe('curateMany', () => {
     await expect(promise).resolves.toBeDefined()
 
     expect(mappingWorkerPool.setMappingWorkerOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ skipWrite: false }),
+      expect.objectContaining({ outputs: { files: 'curated' } }),
     )
   })
 

@@ -50,9 +50,7 @@ describe('Nested Sequence ID Retention Tests', () => {
       ],
       errors: () => [],
     }),
-    skipWrite: true,
-    skipModifications: false,
-    skipValidation: true,
+    outputs: { files: 'preview', validate: false },
     columnMappings: { rows: [], rowIndexByFieldValue: {} },
   })
 
@@ -139,9 +137,7 @@ describe('Nested Sequence ID Retention Tests', () => {
         ],
         errors: () => [],
       }),
-      skipWrite: true,
-      skipModifications: false,
-      skipValidation: true,
+      outputs: { files: 'preview', validate: false },
       columnMappings: { rows: [], rowIndexByFieldValue: {} },
     }
 

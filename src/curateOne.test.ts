@@ -36,7 +36,7 @@ describe('curateOne with none specification', () => {
 
     const mappingOptions: TMappingOptions = {
       curationSpec: 'none',
-      skipWrite: true,
+      outputs: { files: 'preview' },
     }
 
     const readFileSpy = vi.spyOn(dcmjs.data.DicomMessage, 'readFile')
@@ -70,12 +70,33 @@ describe('curateOne with none specification', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: 'none', skipWrite: false },
+      mappingOptions: { curationSpec: 'none' },
     })
 
     const mappedBytes = new Uint8Array(await result.mappedBlob!.arrayBuffer())
     expect(Array.from(mappedBytes)).toEqual(Array.from(bytes))
     expect(result.mappingRequired).toBe(false)
+  })
+})
+
+describe('curateOne outputs', () => {
+  it('rejects a removed skip flag before reading the file', async () => {
+    await expect(
+      curateOne({
+        fileInfo: {
+          kind: 'path',
+          fullPath: '/does/not/exist.dcm',
+          path: 'study',
+          name: 'exist.dcm',
+          size: 0,
+        },
+        outputTarget: {},
+        mappingOptions: {
+          curationSpec: 'none',
+          skipWrite: true,
+        } as TMappingOptions,
+      }),
+    ).rejects.toThrow('skipWrite is not supported')
   })
 })
 
@@ -131,7 +152,6 @@ describe('curateOne byte-identical output when no header changes', () => {
 
     const mappingOptions: TMappingOptions = {
       curationSpec: noOpSpec,
-      skipWrite: false,
     }
 
     const result = await curateOne({
@@ -188,7 +208,7 @@ describe('curateOne empty output path', () => {
     const result = await curateOne({
       fileInfo: fileInfo(),
       outputTarget: {},
-      mappingOptions: { curationSpec: emptyPathSpec, skipWrite: false },
+      mappingOptions: { curationSpec: emptyPathSpec },
     })
 
     expect(result.errors).toEqual([EMPTY_OUTPUT_FILE_PATH_ERROR])
@@ -200,7 +220,10 @@ describe('curateOne empty output path', () => {
     const result = await curateOne({
       fileInfo: fileInfo(),
       outputTarget: {},
-      mappingOptions: { curationSpec: emptyPathSpec, skipWrite: true },
+      mappingOptions: {
+        curationSpec: emptyPathSpec,
+        outputs: { files: 'preview' },
+      },
     })
 
     expect(result.errors).toEqual([])
@@ -261,7 +284,7 @@ describe('curateOne skip paths', () => {
     const firstResult = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       hashMethod: 'md5',
     })
 
@@ -281,7 +304,7 @@ describe('curateOne skip paths', () => {
     const secondResult = await curateOne({
       fileInfo: fileInfo2,
       outputTarget: {},
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       hashMethod: 'md5',
       previousMappedFileInfo: async () => ({
         postMappedHash: knownPostMappedHash,
@@ -311,7 +334,7 @@ describe('curateOne skip paths', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: true },
+      mappingOptions: { curationSpec: noOpSpec, outputs: { files: 'preview' } },
       hashMethod: 'md5',
       previousSourceFileInfo: {
         preMappedHash,
@@ -426,7 +449,7 @@ describe('curateOne PixelData preservation', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: pixelSpec, skipWrite: false },
+      mappingOptions: { curationSpec: pixelSpec },
     })
 
     // Curation ran (not an early skip)
@@ -513,7 +536,7 @@ describe('curateOne PixelData preservation', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: { directory: makeDir('') },
-      mappingOptions: { curationSpec: pixelSpec, skipWrite: false },
+      mappingOptions: { curationSpec: pixelSpec },
     })
 
     expect(result.mappingRequired).toBe(true)
@@ -564,7 +587,7 @@ describe('curateOne PixelData preservation', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
     })
 
     expect(result.mappingRequired).toBe(true)
@@ -775,7 +798,7 @@ describe('curateOne PixelData preservation', () => {
       const result = await curateOne({
         fileInfo: blobFileInfo(dicomBytes),
         outputTarget: {},
-        mappingOptions: { curationSpec: pixelSpec, skipWrite: false },
+        mappingOptions: { curationSpec: pixelSpec },
       })
 
       expect(result.errors).toEqual([])
@@ -830,7 +853,7 @@ describe('curateOne PixelData preservation', () => {
         const result = await curateOne({
           fileInfo: blobFileInfo(encapsulatedIconFile()),
           outputTarget: {},
-          mappingOptions: { curationSpec: pixelSpec, skipWrite: false },
+          mappingOptions: { curationSpec: pixelSpec },
         })
 
         expect(result.errors).toEqual([NESTED_ENCAPSULATED_PIXEL_DATA_ERROR])
@@ -848,7 +871,6 @@ describe('curateOne PixelData preservation', () => {
               ...pixelSpec(),
               dicomPS315EOptions: BASIC_PROFILE,
             }),
-            skipWrite: false,
           },
         })
 
@@ -861,15 +883,14 @@ describe('curateOne PixelData preservation', () => {
         expect(pixelBytes(reparsed.dict['7FE00010'])).toEqual(TOP_PIXELS)
       })
 
-      it('writes the original bytes when skipModifications leaves the header unchanged', async () => {
+      it("writes the original bytes when files is 'original'", async () => {
         const input = encapsulatedIconFile()
         const result = await curateOne({
           fileInfo: blobFileInfo(input),
           outputTarget: {},
           mappingOptions: {
             curationSpec: pixelSpec,
-            skipModifications: true,
-            skipWrite: false,
+            outputs: { files: 'original' },
           },
         })
 
@@ -898,7 +919,10 @@ describe('curateOne PixelData preservation', () => {
       const result = await curateOne({
         fileInfo: blobFileInfo(corrupt),
         outputTarget: {},
-        mappingOptions: { curationSpec: pixelSpec, skipWrite: true },
+        mappingOptions: {
+          curationSpec: pixelSpec,
+          outputs: { files: 'preview' },
+        },
       })
 
       expect(result.anomalies).toEqual(['Could not parse file as DICOM data'])
@@ -969,7 +993,6 @@ describe('curateOne preExclude and postExclude', () => {
       outputTarget: {},
       mappingOptions: {
         curationSpec: makeSpec({ preExclude: () => true }),
-        skipWrite: false,
       },
     })
 
@@ -995,7 +1018,6 @@ describe('curateOne preExclude and postExclude', () => {
       outputTarget: {},
       mappingOptions: {
         curationSpec: makeSpec({ postExclude: () => true }),
-        skipWrite: false,
       },
     })
 
@@ -1020,7 +1042,6 @@ describe('curateOne preExclude and postExclude', () => {
       outputTarget: {},
       mappingOptions: {
         curationSpec: makeSpec({ preExclude: () => false }),
-        skipWrite: false,
       },
     })
 
@@ -1053,7 +1074,6 @@ describe('curateOne preExclude and postExclude', () => {
           // modifyDicomHeader replaces PatientID — preExclude must see the original
           modifyDicomHeader: () => ({ PatientID: 'REPLACED' }),
         }),
-        skipWrite: false,
       },
     })
 
@@ -1083,7 +1103,6 @@ describe('curateOne preExclude and postExclude', () => {
             return false
           },
         }),
-        skipWrite: false,
       },
     })
 
@@ -1110,7 +1129,6 @@ describe('curateOne preExclude and postExclude', () => {
         outputTarget: { http: { url: 'https://example.com/upload' } },
         mappingOptions: {
           curationSpec: makeSpec({ postExclude: () => true }),
-          skipWrite: false,
         },
       })
 
@@ -1137,7 +1155,6 @@ describe('curateOne preExclude and postExclude', () => {
       outputTarget: {},
       mappingOptions: {
         curationSpec: makeSpec({ preExclude: () => true }),
-        skipWrite: false,
       },
       hashMethod: 'md5',
       previousSourceFileInfo: { preMappedHash },
@@ -1162,7 +1179,6 @@ describe('curateOne preExclude and postExclude', () => {
       outputTarget: {},
       mappingOptions: {
         curationSpec: makeSpec({ postExclude: () => true }),
-        skipWrite: false,
       },
       hashMethod: 'md5',
       previousSourceFileInfo: { preMappedHash },
@@ -1239,7 +1255,7 @@ describe('curateOne upload ETag capture', () => {
             url: 'https://example.com/upload',
           },
         },
-        mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+        mappingOptions: { curationSpec: noOpSpec },
         hashMethod: 'md5',
       })
 
@@ -1275,7 +1291,7 @@ describe('curateOne upload ETag capture', () => {
             url: 'https://example.com/upload',
           },
         },
-        mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+        mappingOptions: { curationSpec: noOpSpec },
         hashMethod: 'md5',
       })
 
@@ -1375,7 +1391,7 @@ describe('curateOne S3 output upload strategy', () => {
           region: 'us-east-1',
         },
       },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       hashMethod: 'md5',
     })
 
@@ -1417,7 +1433,7 @@ describe('curateOne S3 output upload strategy', () => {
           uploadPartSize: 5 * 1024 * 1024,
         },
       },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       hashMethod: 'md5',
     })
 
@@ -1454,7 +1470,7 @@ describe('curateOne S3 output upload strategy', () => {
           uploadPartSize: 5 * 1024 * 1024,
         },
       },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       hashMethod: 'md5',
     })
 
@@ -1520,7 +1536,7 @@ describe('curateOne custom uploader', () => {
       curateOne({
         fileInfo: makeFileInfo(buffer),
         outputTarget: { custom: true },
-        mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+        mappingOptions: { curationSpec: noOpSpec },
       }),
     ).rejects.toThrow('no uploader was provided')
   })
@@ -1544,7 +1560,7 @@ describe('curateOne custom uploader', () => {
     const result = await curateOne({
       fileInfo: makeFileInfo(buffer),
       outputTarget: { custom: true },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       uploader,
     })
 
@@ -1574,7 +1590,7 @@ describe('curateOne custom uploader', () => {
     await curateOne({
       fileInfo: makeFileInfo(buffer),
       outputTarget: { custom: true },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       uploader,
       signal: controller.signal,
     })
@@ -1589,7 +1605,7 @@ describe('curateOne custom uploader', () => {
     await curateOne({
       fileInfo: makeFileInfo(buffer),
       outputTarget: { custom: true },
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: false },
+      mappingOptions: { curationSpec: noOpSpec },
       uploader: async ({ headers }) => {
         capturedHeaders = headers
         return {}
@@ -1713,7 +1729,7 @@ describe('curateOne stream read failure during parse (regression #287)', () => {
     const result = await curateOne({
       fileInfo,
       outputTarget: {},
-      mappingOptions: { curationSpec: noOpSpec, skipWrite: true },
+      mappingOptions: { curationSpec: noOpSpec, outputs: { files: 'preview' } },
     })
 
     // The catch block (curateOne.ts) returns a PHI-safe parse-failure result.
@@ -1750,7 +1766,10 @@ describe('curateOne stream read failure during parse (regression #287)', () => {
       await curateOne({
         fileInfo,
         outputTarget: {},
-        mappingOptions: { curationSpec: noOpSpec, skipWrite: true },
+        mappingOptions: {
+          curationSpec: noOpSpec,
+          outputs: { files: 'preview' },
+        },
       })
       // Give any stray rejected promise a chance to surface before asserting.
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1799,7 +1818,7 @@ describe('curateOne DICOMDIR pre-exclusion', () => {
       // Named like an instance: filename-based exclusion cannot catch this.
       fileInfo: fileInfoFor(buildDicomdirDcmjsBuffer(), 'IM000001.dcm'),
       outputTarget: {},
-      mappingOptions: { curationSpec: dicomdirExcludingSpec, skipWrite: false },
+      mappingOptions: { curationSpec: dicomdirExcludingSpec },
     })
 
     expect(result.excluded).toBe('pre')
@@ -1817,7 +1836,7 @@ describe('curateOne DICOMDIR pre-exclusion', () => {
     const result = await curateOne({
       fileInfo: fileInfoFor(buffer.buffer as ArrayBuffer, 'IM000009.dcm'),
       outputTarget: {},
-      mappingOptions: { curationSpec: dicomdirExcludingSpec, skipWrite: false },
+      mappingOptions: { curationSpec: dicomdirExcludingSpec },
     })
 
     expect(result.excluded).toBeUndefined()
@@ -1849,7 +1868,7 @@ describe('curateOne DICOMDIR pre-exclusion', () => {
         'IM000002.dcm',
       ),
       outputTarget: {},
-      mappingOptions: { curationSpec: dicomdirExcludingSpec, skipWrite: false },
+      mappingOptions: { curationSpec: dicomdirExcludingSpec },
     })
 
     expect(result.excluded).toBeUndefined()
@@ -1917,7 +1936,7 @@ describe('curateOne Icon Image Sequence from dicom-synth fixtures (#331)', () =>
         size: fixture.buffer.length,
       },
       outputTarget: {},
-      mappingOptions: { curationSpec: iconSpec, skipWrite: false },
+      mappingOptions: { curationSpec: iconSpec },
     })
 
     expect(result.errors).toEqual([])

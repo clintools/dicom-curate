@@ -280,6 +280,32 @@ const options: OrganizeOptions = {
 For `s3`, `path` and `name` are both the object key. An entry that names no readable file is
 reported as a scan error. An empty list, or an input root that cannot be listed, fails the run.
 
+### Choosing outputs
+
+`outputs` sets what a run produces. It is an option of `curateMany`, and of `mappingOptions` for `curateOne`.
+
+```ts
+const options: OrganizeOptions = {
+  // other options are skipped
+  outputs: {
+    files: 'curated', // default
+    listing: true, // default; false skips the spec's `collect`
+    validate: true, // default; false skips the spec's `errors`
+  },
+}
+```
+
+| `files`      | Modifies headers                                 | Writes files | Replaces                            |
+| ------------ | ------------------------------------------------ | ------------ | ----------------------------------- |
+| `'curated'`  | yes                                              | yes          | no skip flags                       |
+| `'original'` | no                                               | yes          | `skipModifications`                 |
+| `'preview'`  | only in returned `mappings` and `outputFilePath` | no           | `skipWrite`                         |
+| `false`      | no                                               | no           | `skipWrite` and `skipModifications` |
+
+- First pass of a 2-pass spec: `{ files: false, validate: false }`. The second pass needs no `outputs`.
+- Summary table only: `{ files: false }`.
+- `validate: false` replaces `skipValidation`. Passing any of the three skip flags is an error.
+
 You can also call `curateOne` directly and receive a promise with the mapped blob:
 
 ```ts

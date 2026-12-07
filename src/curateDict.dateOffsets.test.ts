@@ -72,9 +72,7 @@ describe('curateDict: date offsets should only affect instance data, not scanner
       ],
       errors: () => [],
     }),
-    skipWrite: true,
-    skipModifications: false,
-    skipValidation: true,
+    outputs: { files: 'preview', validate: false },
     dateOffset,
     columnMappings: { rows: [], rowIndexByFieldValue: {} },
   })

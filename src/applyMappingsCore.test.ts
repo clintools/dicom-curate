@@ -48,11 +48,13 @@ function csvMappingOptions(csv: string): TSerializedMappingOptions {
       errors: () => [],
     }),
     columnMappings: extractCsvMappings(csv, testCsvMapping),
-    skipWrite: true,
+    outputs: { files: 'preview' },
   })
 }
 
-function noneOptions(skipWrite: boolean): TSerializedMappingOptions {
+function noneOptions(
+  outputs?: TSerializedMappingOptions['outputs'],
+): TSerializedMappingOptions {
   return serializeMappingOptions({
     curationSpec: () => ({
       version: '4.0',
@@ -63,7 +65,7 @@ function noneOptions(skipWrite: boolean): TSerializedMappingOptions {
       outputFilePathComponents: () => ['study', 'subject', 'file.dcm'],
       errors: () => [],
     }),
-    skipWrite,
+    outputs,
   })
 }
 
@@ -170,7 +172,7 @@ describe('createMappingHandler', () => {
     const emitted = await runHandler({
       request: 'apply',
       fileInfo: pathFileInfo(dcmPath),
-      serializedMappingOptions: noneOptions(true),
+      serializedMappingOptions: noneOptions({ files: 'preview' }),
     } satisfies MappingRequest)
 
     const finished = emitted.find((m) => m.response === 'finished')
@@ -214,7 +216,7 @@ describe('createMappingHandler', () => {
       request: 'apply',
       fileInfo: pathFileInfo(dcmPath),
       outputTarget: { directory: outDir },
-      serializedMappingOptions: noneOptions(false),
+      serializedMappingOptions: noneOptions(),
       hashMethod: 'md5',
     } satisfies MappingRequest)
     const firstFinished = first.find((m) => m.response === 'finished')
@@ -226,7 +228,7 @@ describe('createMappingHandler', () => {
         request: 'apply',
         fileInfo: pathFileInfo(dcmPath),
         outputTarget: { directory: outDir },
-        serializedMappingOptions: noneOptions(false),
+        serializedMappingOptions: noneOptions(),
         hashMethod: 'md5',
       } satisfies MappingRequest,
       { onLookup: () => ({ postMappedHash: knownHash }) },
@@ -243,7 +245,7 @@ describe('createMappingHandler', () => {
         request: 'apply',
         fileInfo: pathFileInfo(dcmPath),
         outputTarget: { custom: true },
-        serializedMappingOptions: noneOptions(false),
+        serializedMappingOptions: noneOptions(),
       } satisfies MappingRequest,
       { onUpload: () => ({ etag: 'etag-123' }) },
     )

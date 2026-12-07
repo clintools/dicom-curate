@@ -1,6 +1,7 @@
 import * as dcmjs from 'dcmjs'
 import { sample } from '../testdata/sample'
 import collectMappings from './collectMappings'
+import { sample2PassCurationSpecification } from './config/sample2PassCurationSpecification'
 import type { TCurationSpecification, TMappingOptions } from './types'
 
 // A minimal spec that maps input path 'study/subject/test.dcm' to the same
@@ -51,8 +52,7 @@ describe('collectMappings with none specification', () => {
       curationSpec: 'none',
       // missing fields that would otherwise be used on the non-none branch
       columnMappings: undefined,
-      skipValidation: false,
-      skipModifications: false,
+      outputs: undefined,
     } as TMappingOptions
 
     expect(() =>
@@ -307,6 +307,59 @@ describe('collectMappings listing', () => {
     expect(mapResults.listing!.collectByValue).toEqual([
       ['Comment', /.*/, 'PerSeries', 'series-1'],
     ])
+  })
+})
+
+describe('collectMappings outputs', () => {
+  const inputPath = 'study/subject/test.dcm'
+  const run = (
+    curationSpec: TMappingOptions['curationSpec'],
+    outputs?: TMappingOptions['outputs'],
+  ) => collectMappings(inputPath, sample, { curationSpec, outputs })[1]
+
+  it('calls collect() unless listing is false', () => {
+    const collect = vi.fn(() => ({ lookups: {}, info: [], collect: [] }))
+    const spec = makeSpec({ additionalData: { collect } })
+
+    expect(run(spec, { listing: false }).listing).toBeUndefined()
+    expect(collect).not.toHaveBeenCalled()
+
+    expect(run(spec).listing).toBeDefined()
+  })
+
+  it('calls errors() unless validate is false', () => {
+    const errors = vi.fn((): [string, boolean][] => [['bad file', true]])
+    const spec = makeSpec({ errors })
+
+    expect(run(spec, { validate: false }).errors).toEqual([])
+    expect(errors).not.toHaveBeenCalled()
+
+    expect(run(spec).errors).toEqual(['bad file'])
+  })
+
+  it("returns the mappings and output path for 'preview', neither for false", () => {
+    const spec = makeSpec({
+      modifyDicomHeader: () => ({ PatientID: 'NEW-ID' }),
+      outputFilePathComponents: () => ['curated', 'test.dcm'],
+    })
+
+    const preview = run(spec, { files: 'preview' })
+    expect(preview.mappings.PatientID[3]).toBe('NEW-ID')
+    expect(preview.outputFilePath).toMatch(/^curated\//)
+
+    const none = run(spec, { files: false })
+    expect(none.mappings).toEqual({})
+    expect(none.outputFilePath).toBe(inputPath)
+  })
+
+  it('collects the 2-pass form with no table', () => {
+    const { listing, errors } = run(sample2PassCurationSpecification, {
+      files: false,
+      validate: false,
+    })
+
+    expect(listing!.collectByValue.length).toBeGreaterThan(0)
+    expect(errors).toEqual([])
   })
 })
 

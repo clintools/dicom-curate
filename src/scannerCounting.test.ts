@@ -100,7 +100,7 @@ describe('parallel counter + feeder', () => {
         inputType: 'path',
         inputDirectory: largeDir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: 'preview' },
         workerCount: WORKER_COUNT,
       },
       () => {},
@@ -126,7 +126,7 @@ describe('parallel counter + feeder', () => {
         inputType: 'path',
         inputDirectory: largeDir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: 'preview' },
         workerCount: WORKER_COUNT,
       },
       (msg) => {
@@ -158,7 +158,7 @@ describe('parallel counter + feeder', () => {
         inputType: 'path',
         inputDirectory: largeDir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: 'preview' },
         workerCount: WORKER_COUNT,
       },
       (msg) => {
@@ -193,7 +193,7 @@ describe('parallel counter + feeder', () => {
         inputType: 'path',
         inputDirectory: largeDir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: 'preview' },
         workerCount: WORKER_COUNT,
       },
       (msg) => {
@@ -222,7 +222,7 @@ describe('parallel counter + feeder', () => {
         inputType: 'path',
         inputDirectory: smallDir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: 'preview' },
         workerCount: WORKER_COUNT,
       },
       (msg) => {
@@ -257,7 +257,7 @@ describe('parallel counter + feeder', () => {
           inputType: 'path',
           inputDirectory: largeDir,
           curationSpec: minimalSpec,
-          skipWrite: true,
+          outputs: { files: 'preview' },
           workerCount: WORKER_COUNT,
           signal: controller.signal,
         },
@@ -307,7 +307,6 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
         inputType: 'path',
         inputDirectory: dir,
         curationSpec: minimalSpec,
-        skipWrite: false,
         workerCount: WORKER_COUNT,
       },
       () => {},
@@ -335,7 +334,7 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
     }
   })
 
-  it('surfaces read-failures even during the first pass (skipWrite)', async () => {
+  it('surfaces read-failures even during the first pass (files: false)', async () => {
     configureMockMappingWorkers(Array(WORKER_COUNT).fill('normal'))
     configureParallelScanWorker({ readErrorCount: 2 })
 
@@ -344,7 +343,7 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
         inputType: 'path',
         inputDirectory: dir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: false },
         workerCount: WORKER_COUNT,
       },
       () => {},
@@ -371,7 +370,7 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
         inputType: 'path',
         inputDirectory: dir,
         curationSpec: minimalSpec,
-        skipWrite: true,
+        outputs: { files: false },
         workerCount: WORKER_COUNT,
       },
       () => {},

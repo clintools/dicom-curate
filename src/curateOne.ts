@@ -12,6 +12,7 @@ import { describeParseError } from './describeParseError'
 import { fetchWithRetry } from './fetchWithRetry'
 import { hash, hashStream, phiSafeToken } from './hash'
 import { loadLibStorage } from './libStorage'
+import { assertOutputs, resolveOutputs } from './outputs'
 import { loadS3Client } from './s3Client'
 import type {
   TFileInfo,
@@ -182,6 +183,9 @@ export async function curateOne({
     anomalies: TMapResults['anomalies']
   }
 > {
+  assertOutputs(mappingOptions)
+  const outputs = resolveOutputs(mappingOptions.outputs)
+
   const startTime = performance.now()
   let mtime: string | undefined
 
@@ -520,7 +524,7 @@ export async function curateOne({
     // pixels, and an empty path would target the output root.
     const notWrittenError = wouldReencodeNestedEncapsulated
       ? NESTED_ENCAPSULATED_PIXEL_DATA_ERROR
-      : !mappingOptions.skipWrite && !clonedMapResults.outputFilePath
+      : outputs.write && !clonedMapResults.outputFilePath
         ? EMPTY_OUTPUT_FILE_PATH_ERROR
         : undefined
     if (notWrittenError) {
@@ -583,7 +587,7 @@ export async function curateOne({
   }
 
   // 7) write output if requested
-  if (!mappingOptions.skipWrite) {
+  if (outputs.write) {
     const dirPath = clonedMapResults
       .outputFilePath!.split('/')
       .slice(0, -1)
