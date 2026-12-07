@@ -5,9 +5,9 @@ import type { TCurationSpecification } from '../types'
  * First pass: build the mapping form from each file's `listing`.
  * Second pass: map through the completed form, passed as `table`.
  *
- * Run the first pass with skipWrite, skipModifications and skipValidation:
- * with no table, getMapping is undefined, and those flags skip every hook
- * that calls it. The second pass still returns `listing`.
+ * Run the first pass with `outputs: { files: false, validate: false }`: with no
+ * table, getMapping is undefined, and those outputs skip every hook that calls
+ * it. The second pass still returns `listing`.
  */
 export function sample2PassCurationSpecification(): TCurationSpecification {
   const hostProps = {

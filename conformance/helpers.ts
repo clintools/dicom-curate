@@ -46,7 +46,6 @@ export function passthroughSpec(): () => TCurationSpecification {
 
 const passthroughMappingOptions = (): TMappingOptions => ({
   curationSpec: passthroughSpec(),
-  skipWrite: false,
 })
 
 /** Passthrough `curateOne` on a fixture file; returns path to written output. */

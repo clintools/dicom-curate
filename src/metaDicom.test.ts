@@ -51,11 +51,11 @@ function run(
   data: TDicomData,
   preExclude?: (parser: TParser) => boolean,
   inputFilePath = 'study/subject/test.dcm',
-  skipWrite = false,
+  outputs?: TMappingOptions['outputs'],
 ) {
   const mappingOptions: TMappingOptions = {
     curationSpec: makeSpec(preExclude),
-    skipWrite,
+    outputs,
   }
   return collectMappings(inputFilePath, data, mappingOptions)
 }
@@ -128,14 +128,12 @@ describe('preExclude driven by media storage SOP class', () => {
   })
 
   it('still excludes but emits no anomaly on the form-generation pass', () => {
-    // collectMappings runs on both the skipWrite (form-generation) pass and the
-    // write pass; the exclusion anomaly is emitted only on the write pass so
-    // consumers do not double-count the file.
+    // Emitting on both passes would double-count the file.
     const [, mapResults] = run(
       dicomdirData(),
       excludeDicomdir,
       'study/subject/test.dcm',
-      true,
+      { files: false },
     )
     expect(mapResults.excluded).toBe('pre')
     expect(mapResults.anomalies).toEqual([])

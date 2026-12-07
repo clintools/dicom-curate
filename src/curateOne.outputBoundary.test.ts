@@ -61,7 +61,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: outRoot },
       mappingOptions: {
         curationSpec: modifyingSpec('CURATED-ID'),
-        skipWrite: false,
       },
     })
 
@@ -92,7 +91,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: join(root, 'output') },
       mappingOptions: {
         curationSpec: modifyingSpec('CHANGED'),
-        skipWrite: false,
       },
     })
 
@@ -119,7 +117,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: blocker },
       mappingOptions: {
         curationSpec: modifyingSpec('X'),
-        skipWrite: false,
       },
     })
 
@@ -150,7 +147,6 @@ describe('curateOne output boundary', () => {
         outputTarget: { http: { url: 'https://example.invalid/upload' } },
         mappingOptions: {
           curationSpec: modifyingSpec('X'),
-          skipWrite: false,
         },
       })
 
@@ -181,7 +177,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: outRoot },
       mappingOptions: {
         curationSpec: modifyingSpec('STABLE'),
-        skipWrite: false,
       },
       hashMethod: 'md5',
     })
@@ -196,7 +191,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: outRoot },
       mappingOptions: {
         curationSpec: modifyingSpec('STABLE'),
-        skipWrite: false,
       },
       hashMethod: 'md5',
       previousMappedFileInfo: async () => ({ postMappedHash: postHash }),
@@ -233,7 +227,6 @@ describe('curateOne output boundary', () => {
           outputFilePathComponents: () => ['mapped', 'input', 'scan.dcm'],
           errors: () => [],
         }),
-        skipWrite: false,
       },
     })
 
