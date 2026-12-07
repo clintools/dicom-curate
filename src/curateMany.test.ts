@@ -189,6 +189,75 @@ describe('curateMany', () => {
     expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
   })
 
+  describe('options that depend on outputs.files', () => {
+    const offsetSpec = {
+      dicomPS315EOptions: {
+        retainLongitudinalTemporalInformationOptions: 'Offset',
+      },
+    }
+    const summarySpec = {
+      dicomPS315EOptions: 'Off',
+      additionalData: {
+        collect: () => ({ lookups: {}, info: [], collect: [] }),
+        output: { path: 'reports/summary.csv', rowKey: 'PerSeries' },
+      },
+    }
+    const mappedSummarySpec = {
+      ...summarySpec,
+      additionalData: { ...summarySpec.additionalData, mapping: {} },
+    }
+    const deidentifiedSummarySpec = { ...summarySpec, dicomPS315EOptions: {} }
+
+    function run(spec: unknown, outputs?: unknown) {
+      ;(
+        composeSpecsModule.composeSpecs as MockedFunction<
+          typeof composeSpecsModule.composeSpecs
+        >
+      ).mockReturnValue(spec as any)
+      return curateMany({
+        inputType: 'http',
+        inputUrls: ['https://example.com/file.dcm'],
+        curationSpec: () => ({}),
+        outputs,
+      } as any)
+    }
+
+    it.each([
+      ['Offset, preview', offsetSpec, { files: 'preview' }, 'dateOffset'],
+      ['summary-only', summarySpec, undefined, 'must set outputs.files'],
+      [
+        'summary-only, files unset',
+        summarySpec,
+        { validate: false },
+        'must set outputs.files',
+      ],
+    ])('rejects %s', async (_, spec, outputs, message) => {
+      await expect(run(spec, outputs)).rejects.toThrow(message)
+      expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['Offset with no dateOffset, files: false', offsetSpec, { files: false }],
+      [
+        'Offset with no dateOffset, original',
+        offsetSpec,
+        { files: 'original' },
+      ],
+      ['summary-only, files: false', summarySpec, { files: false }],
+      ['summary with mapping, by default', mappedSummarySpec, undefined],
+      [
+        'summary with de-identification, by default',
+        deidentifiedSummarySpec,
+        undefined,
+      ],
+    ])('accepts %s', async (_, spec, outputs) => {
+      const promise = run(spec, outputs)
+      await flushAsyncSetup()
+      emitDone()
+      await expect(promise).resolves.toBeDefined()
+    })
+  })
+
   it('accepts a spec with additionalData.output on a write run', async () => {
     ;(
       composeSpecsModule.composeSpecs as MockedFunction<
