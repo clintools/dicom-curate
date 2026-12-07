@@ -621,7 +621,12 @@ export async function curateOne({
       previousPostMappedHash !== undefined &&
       previousPostMappedHash === postMappedHash
     ) {
-      return noMapResult(clonedMapResults.outputFilePath, postMappedHash)
+      // The listing describes the source file, so an unchanged output keeps it:
+      // without it the file drops out of the summary table.
+      return {
+        ...noMapResult(clonedMapResults.outputFilePath, postMappedHash),
+        ...(clonedMapResults.listing && { listing: clonedMapResults.listing }),
+      }
     }
 
     // Check if outputTarget.directory is a FileSystemDirectoryHandle (browser) or string (Node.js)
