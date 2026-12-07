@@ -418,10 +418,9 @@ type TCollect = (
   collect: TMappingTwoPassCollect[]
 }
 
-// Keys combine in one run. `collect` is returned per file as `listing`, written
-// or not, unless `outputs.listing` is false; `output` is a summary table built
-// from `listing`, so needs `collect`.
-// composeSpecs merges per key: a later spec part replaces only the keys it sets.
+// `output` is a summary table built from the `listing` that `collect` returns, so
+// needs `collect`. composeSpecs merges per key: a later spec part replaces only
+// the keys it sets.
 type TAdditionalData = { mapping?: TMappedValues } & (
   | { collect?: TCollect; output?: never }
   | { collect: TCollect; output: TSummaryOutput }

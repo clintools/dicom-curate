@@ -1,6 +1,7 @@
 /**
  * dicom-curate spec composer (runtime multi-spec, input order)
  */
+import { isUndefined as _isUndefined, omitBy as _omitBy } from 'lodash'
 import { specVersion } from './config/specVersion'
 import { defaultSpec } from './defaultSpec'
 import { defaultPs315Options } from './deidentifyPS315E'
@@ -215,9 +216,12 @@ export function composeSpecs(
       final.excludedFiletypes = [...prev, ...next]
     }
 
-    // additionalData: key-wise, latter wins per key
+    // additionalData: key-wise, latter wins per key; undefined is not set
     if (spec.additionalData !== undefined) {
-      final.additionalData = { ...final.additionalData, ...spec.additionalData }
+      final.additionalData = {
+        ...final.additionalData,
+        ..._omitBy(spec.additionalData, _isUndefined),
+      }
     }
 
     if (spec.modifyDicomHeader) {
