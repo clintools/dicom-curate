@@ -48,7 +48,7 @@ function serializedCsvOptions(
       errors: () => [],
     }),
     columnMappings,
-    skipWrite: true,
+    outputs: { files: 'preview' },
   })
 }
 
@@ -63,7 +63,7 @@ function serializedNoneOptions(): TSerializedMappingOptions {
       outputFilePathComponents: () => ['study', 'subject', 'file.dcm'],
       errors: () => [],
     }),
-    skipWrite: true,
+    outputs: { files: 'preview' },
   })
 }
 
@@ -227,7 +227,7 @@ describe('applyMappingsWorker', () => {
           },
         }),
         columnMappings,
-        skipWrite: true,
+        outputs: { files: 'preview' },
       }),
     })
 
@@ -340,7 +340,6 @@ describe('applyMappingsWorker', () => {
           outputFilePathComponents: () => ['study', 'subject', 'file.dcm'],
           errors: () => [],
         }),
-        skipWrite: false,
       }),
       hashMethod: 'md5',
     })
@@ -366,7 +365,6 @@ describe('applyMappingsWorker', () => {
             outputFilePathComponents: () => ['study', 'subject', 'file.dcm'],
             errors: () => [],
           }),
-          skipWrite: false,
         }),
         hashMethod: 'md5',
       },

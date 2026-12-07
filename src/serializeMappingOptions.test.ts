@@ -8,43 +8,33 @@ describe('serializeMappingOptions with none specification', () => {
   it('serializes none as curationSpecStr none', () => {
     const mappingOptions: TMappingOptions = {
       curationSpec: 'none',
-      skipWrite: true,
-      skipModifications: true,
-      skipValidation: true,
+      outputs: { files: false, validate: false },
       dateOffset: 'P1D',
     }
 
     const serialized = serializeMappingOptions(mappingOptions)
 
     expect(serialized.curationSpecStr).toBe('none')
-    expect(serialized.skipWrite).toBe(true)
-    expect(serialized.skipModifications).toBe(true)
-    expect(serialized.skipValidation).toBe(true)
+    expect(serialized.outputs).toEqual({ files: false, validate: false })
     expect(serialized.dateOffset).toBe('P1D')
   })
 
   it('deserializes curationSpecStr none back to none literal', () => {
     const deserialized = deserializeMappingOptions({
       curationSpecStr: 'none',
-      skipWrite: false,
-      skipModifications: true,
-      skipValidation: false,
+      outputs: { files: 'original' },
       dateOffset: 'P2D',
     })
 
     expect(deserialized.curationSpec).toBe('none')
-    expect(deserialized.skipWrite).toBe(false)
-    expect(deserialized.skipModifications).toBe(true)
-    expect(deserialized.skipValidation).toBe(false)
+    expect(deserialized.outputs).toEqual({ files: 'original' })
     expect(deserialized.dateOffset).toBe('P2D')
   })
 
   it('round-trips none mapping options without mutating other fields', () => {
     const original: TMappingOptions = {
       curationSpec: 'none',
-      skipWrite: false,
-      skipModifications: false,
-      skipValidation: true,
+      outputs: { validate: false },
       dateOffset: 'P3D',
     }
 
@@ -86,12 +76,10 @@ describe('function specification deserialization', () => {
     expect(curationSpec()).toEqual([])
   })
 
-  it('round-trips skip flags with a function curation spec', () => {
+  it('round-trips outputs with a function curation spec', () => {
     const original: TMappingOptions = {
       curationSpec: () => [],
-      skipWrite: true,
-      skipModifications: false,
-      skipValidation: true,
+      outputs: { files: 'preview', validate: false },
       dateOffset: 'P1D',
     }
 
@@ -99,9 +87,7 @@ describe('function specification deserialization', () => {
       serializeMappingOptions(original),
     )
 
-    expect(roundTripped.skipWrite).toBe(true)
-    expect(roundTripped.skipModifications).toBe(false)
-    expect(roundTripped.skipValidation).toBe(true)
+    expect(roundTripped.outputs).toEqual({ files: 'preview', validate: false })
     expect(roundTripped.dateOffset).toBe('P1D')
     const { curationSpec: roundTrippedSpec } = roundTripped
     if (typeof roundTrippedSpec !== 'function') {

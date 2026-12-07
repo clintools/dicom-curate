@@ -4,6 +4,7 @@ import { get as _get } from 'lodash'
 import { composeSpecs } from './composeSpecs'
 import deidentifyPS315E from './deidentifyPS315E'
 import getParser from './getParser'
+import { resolveOutputs } from './outputs'
 import type { TMappingOptions, TMapResults } from './types'
 
 export default function collectMappings(
@@ -29,6 +30,8 @@ export default function collectMappings(
       mapResults,
     ]
   }
+
+  const outputs = resolveOutputs(mappingOptions.outputs)
 
   // Make make the naturalized data so parser code operates on with tags not hex
   const naturalData = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
@@ -60,14 +63,12 @@ export default function collectMappings(
   try {
     if (finalSpec.preExclude?.(parser)) {
       mapResults.excluded = 'pre'
-      // Write pass only: collectMappings runs on both the form-generation pass
-      // (skipWrite) and the write pass, so emitting on both would double-count
-      // the file for anomaly consumers. Matches the benign scan-exclusion
-      // anomalies, which are likewise write-pass only.
+      // Write pass only, like benign scan anomalies: emitting on the
+      // form-generation pass too would double-count the file.
       //
       // Name only, never the full path: anomalies are shared with the
       // server-bound log, and the raw path is carried in fileInfo instead.
-      if (!mappingOptions.skipWrite) {
+      if (outputs.write) {
         mapResults.anomalies.push(
           `Skipped pre-excluded file: ${parser.getFilePathComp(parser.FILENAME)}`,
         )
@@ -79,7 +80,7 @@ export default function collectMappings(
   }
 
   // List all validation errors
-  if (!mappingOptions.skipValidation) {
+  if (outputs.validate) {
     mapResults.errors = finalSpec
       .errors(parser)
       .filter(([, failure]) => failure)
@@ -90,8 +91,8 @@ export default function collectMappings(
     mapResults.errors.push(preExcludeError)
   }
 
-  // Not gated on skipWrite: a write run returns the listing too.
-  if (finalSpec.additionalData?.collect) {
+  // Not gated on outputs.write: a write run returns the listing too.
+  if (outputs.listing && finalSpec.additionalData?.collect) {
     const { lookups, info, collect } = finalSpec.additionalData.collect(parser)
     const collectByValue = collect.map((item) => {
       const [, , lookupField] = item
@@ -122,7 +123,7 @@ export default function collectMappings(
     mapResults.listing = { info: cleanedInfo, collectByValue, lookups }
   }
 
-  if (!mappingOptions.skipModifications) {
+  if (outputs.modify) {
     mapResults.outputFilePath = finalSpec
       .outputFilePathComponents(parser)
       .join('/')
@@ -141,10 +142,7 @@ export default function collectMappings(
   }
   const modality = modalityStr.trim().replace(/\W/g, '') || 'OT'
 
-  if (
-    !mappingOptions.skipModifications &&
-    finalSpec.dicomPS315EOptions !== 'Off'
-  ) {
+  if (outputs.modify && finalSpec.dicomPS315EOptions !== 'Off') {
     deidentifyPS315E({
       naturalData,
       dicomPS315EOptions: finalSpec.dicomPS315EOptions,
@@ -187,7 +185,7 @@ export default function collectMappings(
     ) {
       mapResults.excluded = 'post'
       // Write pass only — see the preExclude note above.
-      if (!mappingOptions.skipWrite) {
+      if (outputs.write) {
         mapResults.anomalies.push(
           `Skipped post-excluded file: ${parser.getFilePathComp(parser.FILENAME)}`,
         )
@@ -204,7 +202,7 @@ export default function collectMappings(
   // collect the tag mappings before assigning them into dicomData
   // - Note the mappingFunctions return a dictionary called 'dicomModifications' of functions to call
   //   for each tag they want to map
-  if (!mappingOptions.skipModifications) {
+  if (outputs.modify) {
     const dicomMap = finalSpec.modifyDicomHeader(parser)
     for (const attrPath in dicomMap) {
       // This overrides any default action if attrPath is the same

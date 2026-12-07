@@ -1149,11 +1149,11 @@ describe('curateDict basic functionality', () => {
     expect('GeneralMatchingSequence[0].00510014' in mappings).toBe(false)
   })
 
-  it('should preserve input path and skip de-identification when skipModifications is true', () => {
+  it("should preserve input path and skip de-identification when files is 'original'", () => {
     const inputPath = passingFilename
     const options: TMappingOptions = {
       ...defaultTestOptions,
-      skipModifications: true,
+      outputs: { files: 'original' },
     }
 
     const sampleData = structuredClone(sample)

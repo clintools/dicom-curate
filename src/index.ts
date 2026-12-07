@@ -30,6 +30,7 @@ import {
   terminateAllWorkers,
 } from './mappingWorkerPool'
 import { iso8601 } from './offsetDateTime'
+import { assertOutputs } from './outputs'
 import {
   createS3CredentialResolver,
   type TS3CredentialResolver,
@@ -231,6 +232,8 @@ async function collectMappingOptions(
     )
   }
 
+  assertOutputs(organizeOptions)
+
   const outputTarget: TMappingWorkerOptions['outputTarget'] = {}
   if (organizeOptions.outputUploader) {
     outputTarget.custom = true
@@ -269,9 +272,6 @@ async function collectMappingOptions(
     )
   }
 
-  const skipWrite = organizeOptions.skipWrite ?? false
-  const skipModifications = organizeOptions.skipModifications ?? false
-  const skipValidation = organizeOptions.skipValidation ?? false
   const hashMethod = organizeOptions.hashMethod
   const hashPartSize = organizeOptions.hashPartSize
 
@@ -287,9 +287,7 @@ async function collectMappingOptions(
     outputTarget,
     columnMappings,
     curationSpec,
-    skipWrite,
-    skipModifications,
-    skipValidation,
+    outputs: organizeOptions.outputs,
     dateOffset,
     hashMethod,
     hashPartSize,

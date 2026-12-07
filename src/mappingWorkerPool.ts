@@ -16,6 +16,7 @@ import { delay } from './delay'
 import { describeWorkerError } from './describeWorkerError'
 import { phiSafeToken } from './hash'
 import { getHttpInputHeaders, getHttpOutputHeaders } from './httpHeaders'
+import { resolveOutputs } from './outputs'
 import {
   createS3CredentialResolver,
   resolveS3InputFileInfo,
@@ -595,14 +596,16 @@ export async function dispatchMappingJobs(): Promise<void> {
 
     if (!mapResultsList) mapResultsList = []
 
+    const outputs = resolveOutputs(mappingWorkerOptions.outputs)
+
     // Create individual mapResults entries for each scan finding.
     //
     // Two kinds of scan findings are surfaced differently:
     //
     //  - Benign anomalies (non-DICOM, too-small, excluded filetypes): noise
     //    during the first pass (form generation), so only emitted on the
-    //    write pass (!skipWrite), and they carry the input path in
-    //    `outputFilePath` as before.
+    //    write pass (outputs.write), and they carry the input path in
+    //    `outputFilePath`.
     //
     //  - Hard read errors (file could not be read at all, or directory could
     //    not be listed, marked by `scanTarget`): always surfaced,
@@ -633,7 +636,7 @@ export async function dispatchMappingJobs(): Promise<void> {
       }
 
       // Benign anomalies: only on the write pass.
-      if (!mappingWorkerOptions.skipWrite && anomalies.length > 0) {
+      if (outputs.write && anomalies.length > 0) {
         const scanAnomalyResult: TMapResults = {
           sourceInstanceUID: `scan_${fileInfo.name.replace(/[^a-zA-Z0-9]/g, '_')}`,
           outputFilePath: `${fileInfo.path}/${fileInfo.name}`, // Use the actual file path

@@ -33,7 +33,7 @@ describe('sampleSummaryCurationSpecification', () => {
   it('produces a listing carrying lookups and the list-mode info marker', () => {
     const mappingOptions: TMappingOptions = {
       curationSpec: sampleSummaryCurationSpecification,
-      skipModifications: true,
+      outputs: { files: false },
     }
 
     const [, mapResults] = collectMappings(
