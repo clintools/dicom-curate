@@ -75,6 +75,25 @@ describe('direct CSV-load mapping through real workers', () => {
     )
   })
 
+  it("returns the mappings without writing for files: 'preview'", async () => {
+    const { inputDir, outputDir } = workspace()
+    const [written] = await writeImages(inputDir, 1)
+
+    const { result } = await runCapturingProgress(
+      integrationOptions(inputDir, outputDir, csvMappingSpec(), {
+        table: [{ oldId: written.patientId, newId: mappedId(0) }],
+        outputs: { files: 'preview', listing: false },
+      }),
+    )
+
+    const [mapped] = result.mapResultsList ?? []
+    expect(mapped.errors).toEqual([])
+    expect(mapped.mappings.PatientID[3]).toBe(mappedId(0))
+    expect(mapped.outputFilePath).toMatch(/^curated\//)
+    expect(mapped.listing).toBeUndefined()
+    expect(listFilesRecursive(outputDir)).toEqual([])
+  })
+
   it('fails only the unmapped files and still writes the mapped ones', async () => {
     const { inputDir, outputDir } = workspace()
     const count = 6

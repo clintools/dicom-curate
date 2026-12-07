@@ -27,14 +27,25 @@ export type TFileInfoIndex = Record<
   }
 >
 
+/** What a run produces. Omitted keys take their defaults. */
+export type TOutputs = {
+  // 'curated' (default): write files with the spec's modifications.
+  // 'original': write files unmodified, at their input path.
+  // 'preview': return `mappings` and `outputFilePath` as for 'curated', write nothing.
+  // false: neither modify nor write.
+  files?: 'curated' | 'original' | 'preview' | false
+  // Return each file's `listing` if the spec has `collect`. Default true.
+  listing?: boolean
+  // Run the spec's `errors` checks. Default true.
+  validate?: boolean
+}
+
 export type OrganizeOptions = {
   outputDirectory?: FileSystemDirectoryHandle | string
   outputEndpoint?: THTTPOptions | TS3BucketOptions
   curationSpec: (() => TCurationSpecification | SpecPart[]) | NoneSpecification
   table?: Row[]
-  skipWrite?: boolean
-  skipModifications?: boolean
-  skipValidation?: boolean
+  outputs?: TOutputs
   dateOffset?: Iso8601Duration
   // If true, the TMapResults values will not be accumulated and
   // will be only returned one by one in progress messages.
@@ -218,9 +229,7 @@ export type TOutputTarget = {
 export type TMappingOptions = {
   columnMappings?: TColumnMappings
   curationSpec: (() => TCurationSpecification | SpecPart[]) | NoneSpecification
-  skipWrite?: boolean
-  skipModifications?: boolean
-  skipValidation?: boolean
+  outputs?: TOutputs
   dateOffset?: Iso8601Duration
 }
 
@@ -414,9 +423,9 @@ type TCollect = (
   collect: TMappingTwoPassCollect[]
 }
 
-// Keys combine in one run. `collect` is returned per file as `listing`, written
-// or not; `output` is a summary table built from `listing`, so needs `collect`.
-// composeSpecs merges per key: a later spec part replaces only the keys it sets.
+// `output` is a summary table built from the `listing` that `collect` returns, so
+// needs `collect`. composeSpecs merges per key: a later spec part replaces only
+// the keys it sets.
 type TAdditionalData = { mapping?: TMappedValues } & (
   | { collect?: TCollect; output?: never }
   | { collect: TCollect; output: TSummaryOutput }

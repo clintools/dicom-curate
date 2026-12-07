@@ -61,7 +61,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: outRoot },
       mappingOptions: {
         curationSpec: modifyingSpec('CURATED-ID'),
-        skipWrite: false,
       },
     })
 
@@ -92,7 +91,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: join(root, 'output') },
       mappingOptions: {
         curationSpec: modifyingSpec('CHANGED'),
-        skipWrite: false,
       },
     })
 
@@ -119,7 +117,6 @@ describe('curateOne output boundary', () => {
       outputTarget: { directory: blocker },
       mappingOptions: {
         curationSpec: modifyingSpec('X'),
-        skipWrite: false,
       },
     })
 
@@ -150,7 +147,6 @@ describe('curateOne output boundary', () => {
         outputTarget: { http: { url: 'https://example.invalid/upload' } },
         mappingOptions: {
           curationSpec: modifyingSpec('X'),
-          skipWrite: false,
         },
       })
 
@@ -167,6 +163,12 @@ describe('curateOne output boundary', () => {
     const srcPath = join(root, 'study', 'subject', 'in.dcm')
     await writeSynthFile(srcPath, VALID_CT_IMAGE)
     const outRoot = join(root, 'output')
+    const curationSpec = (): TCurationSpecification => ({
+      ...modifyingSpec('STABLE')(),
+      additionalData: {
+        collect: () => ({ lookups: { row: 'A' }, info: [], collect: [] }),
+      },
+    })
 
     const fileInfo: TFileInfo = {
       kind: 'path',
@@ -179,10 +181,7 @@ describe('curateOne output boundary', () => {
     const first = await curateOne({
       fileInfo,
       outputTarget: { directory: outRoot },
-      mappingOptions: {
-        curationSpec: modifyingSpec('STABLE'),
-        skipWrite: false,
-      },
+      mappingOptions: { curationSpec },
       hashMethod: 'md5',
     })
     const postHash = first.fileInfo?.postMappedHash
@@ -194,15 +193,13 @@ describe('curateOne output boundary', () => {
     const second = await curateOne({
       fileInfo,
       outputTarget: { directory: outRoot },
-      mappingOptions: {
-        curationSpec: modifyingSpec('STABLE'),
-        skipWrite: false,
-      },
+      mappingOptions: { curationSpec },
       hashMethod: 'md5',
       previousMappedFileInfo: async () => ({ postMappedHash: postHash }),
     })
 
     expect(second.mappingRequired).toBe(false)
+    expect(second.listing?.lookups).toEqual({ row: 'A' })
     expect(statSync(outPath).mtimeMs).toBe(mtimeBefore)
   })
 
@@ -233,7 +230,6 @@ describe('curateOne output boundary', () => {
           outputFilePathComponents: () => ['mapped', 'input', 'scan.dcm'],
           errors: () => [],
         }),
-        skipWrite: false,
       },
     })
 

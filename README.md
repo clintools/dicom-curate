@@ -280,6 +280,33 @@ const options: OrganizeOptions = {
 For `s3`, `path` and `name` are both the object key. An entry that names no readable file is
 reported as a scan error. An empty list, or an input root that cannot be listed, fails the run.
 
+### Choosing outputs
+
+`outputs` sets what a run produces. It is an option of `curateMany`, and of `mappingOptions` for `curateOne`.
+
+```ts
+const options: OrganizeOptions = {
+  // other options are skipped
+  outputs: {
+    files: 'curated', // default
+    listing: true, // default; false skips the spec's `collect`
+    validate: true, // default; false skips the spec's `errors`
+  },
+}
+```
+
+| `files`      | Modifies headers                                 | Writes files | Replaces                            |
+| ------------ | ------------------------------------------------ | ------------ | ----------------------------------- |
+| `'curated'`  | yes                                              | yes          | no skip flags                       |
+| `'original'` | no                                               | yes          | `skipModifications`                 |
+| `'preview'`  | only in returned `mappings` and `outputFilePath` | no           | `skipWrite`                         |
+| `false`      | no                                               | no           | `skipWrite` and `skipModifications` |
+
+- Curated files and the `listing` from one run: the default, if the spec has `collect`.
+- Mapping table built from the `listing`: needs two runs. Collect with `{ files: false, validate: false }`, then pass the completed table as `table` in a default run.
+- Summary table only: `{ files: false }`. `curateMany` requires an explicit `files` if the spec has `output`, no `mapping` and de-identification `'Off'`, so a summary spec can't write identifiable files by default.
+- `validate: false` replaces `skipValidation`. Passing any of the three skip flags is an error.
+
 You can also call `curateOne` directly and receive a promise with the mapped blob:
 
 ```ts

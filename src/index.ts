@@ -30,6 +30,7 @@ import {
   terminateAllWorkers,
 } from './mappingWorkerPool'
 import { iso8601 } from './offsetDateTime'
+import { assertOutputs, resolveOutputs } from './outputs'
 import {
   createS3CredentialResolver,
   type TS3CredentialResolver,
@@ -231,6 +232,8 @@ async function collectMappingOptions(
     )
   }
 
+  assertOutputs(organizeOptions)
+
   const outputTarget: TMappingWorkerOptions['outputTarget'] = {}
   if (organizeOptions.outputUploader) {
     outputTarget.custom = true
@@ -258,6 +261,19 @@ async function collectMappingOptions(
     ))
   }
 
+  // With no mapping and no de-identification, a summary spec run by default could
+  // write identifiable files: writing must be explicit.
+  if (
+    additionalData?.output &&
+    !additionalData.mapping &&
+    deIdOpts === 'Off' &&
+    organizeOptions.outputs?.files === undefined
+  ) {
+    throw new Error(
+      "A spec with additionalData.output, no mapping and de-identification 'Off' must set outputs.files: false for the summary only, or 'curated' to write files too.",
+    )
+  }
+
   // Parse the column mappings if the spec requires them and they exist.
   // The need for mapping can come from additionalData or from the
   // retainLongitudinalTemporalInformationOptions option
@@ -269,15 +285,16 @@ async function collectMappingOptions(
     )
   }
 
-  const skipWrite = organizeOptions.skipWrite ?? false
-  const skipModifications = organizeOptions.skipModifications ?? false
-  const skipValidation = organizeOptions.skipValidation ?? false
   const hashMethod = organizeOptions.hashMethod
   const hashPartSize = organizeOptions.hashPartSize
 
   const dateOffset = organizeOptions.dateOffset
 
-  if (requiresDateOffset(deIdOpts) && !dateOffset?.match(iso8601)) {
+  if (
+    resolveOutputs(organizeOptions.outputs).modify &&
+    requiresDateOffset(deIdOpts) &&
+    !dateOffset?.match(iso8601)
+  ) {
     throw new Error(
       'When using "Offset" for retainLongitudinalTemporalInformationOptions, an iso8601 compatible dateOffset must be provided.',
     )
@@ -287,9 +304,7 @@ async function collectMappingOptions(
     outputTarget,
     columnMappings,
     curationSpec,
-    skipWrite,
-    skipModifications,
-    skipValidation,
+    outputs: organizeOptions.outputs,
     dateOffset,
     hashMethod,
     hashPartSize,

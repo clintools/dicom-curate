@@ -12,6 +12,7 @@ import { describeParseError } from './describeParseError'
 import { fetchWithRetry } from './fetchWithRetry'
 import { hash, hashStream, phiSafeToken } from './hash'
 import { loadLibStorage } from './libStorage'
+import { assertOutputs, resolveOutputs } from './outputs'
 import { loadS3Client } from './s3Client'
 import type {
   TFileInfo,
@@ -182,6 +183,9 @@ export async function curateOne({
     anomalies: TMapResults['anomalies']
   }
 > {
+  assertOutputs(mappingOptions)
+  const outputs = resolveOutputs(mappingOptions.outputs)
+
   const startTime = performance.now()
   let mtime: string | undefined
 
@@ -516,11 +520,16 @@ export async function curateOne({
       return clonedMapResults
     }
 
+    // Without a target the result is a Blob, which needs no path.
+    const hasOutputTarget =
+      outputTarget?.directory !== undefined ||
+      !!(outputTarget?.http || outputTarget?.s3 || outputTarget?.custom)
+
     // Not written: a re-encoded header would carry the compressed icon as native
     // pixels, and an empty path would target the output root.
     const notWrittenError = wouldReencodeNestedEncapsulated
       ? NESTED_ENCAPSULATED_PIXEL_DATA_ERROR
-      : !mappingOptions.skipWrite && !clonedMapResults.outputFilePath
+      : outputs.write && hasOutputTarget && !clonedMapResults.outputFilePath
         ? EMPTY_OUTPUT_FILE_PATH_ERROR
         : undefined
     if (notWrittenError) {
@@ -583,7 +592,7 @@ export async function curateOne({
   }
 
   // 7) write output if requested
-  if (!mappingOptions.skipWrite) {
+  if (outputs.write) {
     const dirPath = clonedMapResults
       .outputFilePath!.split('/')
       .slice(0, -1)
@@ -617,7 +626,12 @@ export async function curateOne({
       previousPostMappedHash !== undefined &&
       previousPostMappedHash === postMappedHash
     ) {
-      return noMapResult(clonedMapResults.outputFilePath, postMappedHash)
+      // The listing describes the source file, so an unchanged output keeps it:
+      // without it the file drops out of the summary table.
+      return {
+        ...noMapResult(clonedMapResults.outputFilePath, postMappedHash),
+        ...(clonedMapResults.listing && { listing: clonedMapResults.listing }),
+      }
     }
 
     // Check if outputTarget.directory is a FileSystemDirectoryHandle (browser) or string (Node.js)

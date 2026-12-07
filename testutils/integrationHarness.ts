@@ -132,7 +132,7 @@ export type IntegrationOverrides = Partial<
   Pick<
     OrganizeOptions,
     | 'workerCount'
-    | 'skipWrite'
+    | 'outputs'
     | 'hashMethod'
     | 'dateOffset'
     | 'signal'
