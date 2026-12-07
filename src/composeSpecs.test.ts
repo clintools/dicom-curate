@@ -307,6 +307,14 @@ describe('composeSpecs equivalence tests', () => {
     })
 
     // Cast: the type rejects both shapes; JS specs reach composeSpecs unchecked.
+    it('keeps an earlier key when a later part sets it to undefined', () => {
+      const composed = composeSpecs([
+        { version: '4.0', additionalData: { mapping } },
+        { version: '4.0', additionalData: { collect, mapping: undefined } },
+      ])
+      expect(composed.additionalData).toEqual({ mapping, collect })
+    })
+
     it('rejects output without collect', () => {
       expect(() =>
         composeSpecs({ version: '4.0', additionalData: { output } } as any),
