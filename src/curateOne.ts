@@ -520,11 +520,16 @@ export async function curateOne({
       return clonedMapResults
     }
 
+    // Without a target the result is a Blob, which needs no path.
+    const hasOutputTarget =
+      outputTarget?.directory !== undefined ||
+      !!(outputTarget?.http || outputTarget?.s3 || outputTarget?.custom)
+
     // Not written: a re-encoded header would carry the compressed icon as native
     // pixels, and an empty path would target the output root.
     const notWrittenError = wouldReencodeNestedEncapsulated
       ? NESTED_ENCAPSULATED_PIXEL_DATA_ERROR
-      : outputs.write && !clonedMapResults.outputFilePath
+      : outputs.write && hasOutputTarget && !clonedMapResults.outputFilePath
         ? EMPTY_OUTPUT_FILE_PATH_ERROR
         : undefined
     if (notWrittenError) {

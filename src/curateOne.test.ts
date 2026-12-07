@@ -21,6 +21,7 @@ import type {
   TCurationSpecification,
   TFileInfo,
   TMappingOptions,
+  TOutputTarget,
 } from './types'
 
 describe('curateOne with none specification', () => {
@@ -204,10 +205,15 @@ describe('curateOne empty output path', () => {
     }
   }
 
-  it('fails the file instead of writing it to the output root', async () => {
+  it.each<[string, TOutputTarget]>([
+    ['directory', { directory: '/does/not/exist' }],
+    ['http', { http: { url: 'https://example.invalid' } }],
+    ['s3', { s3: { bucketName: 'bucket' } }],
+    ['custom', { custom: true }],
+  ])('fails the file instead of writing it to the %s root', async (_, outputTarget) => {
     const result = await curateOne({
       fileInfo: fileInfo(),
-      outputTarget: {},
+      outputTarget,
       mappingOptions: { curationSpec: emptyPathSpec },
     })
 
@@ -216,10 +222,22 @@ describe('curateOne empty output path', () => {
     expect(result.outputFilePath).toBeUndefined()
   })
 
+  it('returns the blob when there is no output target', async () => {
+    const input = fileInfo()
+    const result = await curateOne({
+      fileInfo: input,
+      outputTarget: {},
+      mappingOptions: { curationSpec: emptyPathSpec },
+    })
+
+    expect(result.errors).toEqual([])
+    expect(result.mappedBlob?.size).toBe(input.size)
+  })
+
   it('does not fail a run that skips the write', async () => {
     const result = await curateOne({
       fileInfo: fileInfo(),
-      outputTarget: {},
+      outputTarget: { directory: '/does/not/exist' },
       mappingOptions: {
         curationSpec: emptyPathSpec,
         outputs: { files: 'preview' },
