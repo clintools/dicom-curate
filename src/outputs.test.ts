@@ -59,7 +59,12 @@ describe('assertOutputs', () => {
     )
   })
 
-  it.each([false, null, 'preview'])('rejects outputs: %s', (outputs) => {
+  it.each([
+    [false],
+    [null],
+    ['preview'],
+    [[]],
+  ])('rejects outputs: %j', (outputs) => {
     expect(() =>
       assertOutputs({ outputs: outputs as unknown as TOutputs }),
     ).toThrow('outputs must be an object')
@@ -69,6 +74,17 @@ describe('assertOutputs', () => {
     expect(() => assertOutputs({ outputs: { [key]: true } })).toThrow(
       `outputs.${key} is not supported`,
     )
+  })
+
+  it.each([
+    { validate: null },
+    { listing: null },
+    { listing: 'false' },
+    { validate: 0 },
+  ])('rejects a non-boolean: %j', (outputs) => {
+    expect(() =>
+      assertOutputs({ outputs: outputs as unknown as TOutputs }),
+    ).toThrow('must be a boolean')
   })
 
   it.each([true, null, 'none'])('rejects files: %s', (files) => {
