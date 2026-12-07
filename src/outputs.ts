@@ -26,8 +26,14 @@ export function assertOutputs(options: { outputs?: TOutputs }): void {
   const { outputs } = options
   if (outputs === undefined) return
 
-  if (typeof outputs !== 'object' || outputs === null) {
-    throw new Error(`outputs must be an object, received ${String(outputs)}`)
+  if (
+    typeof outputs !== 'object' ||
+    outputs === null ||
+    Array.isArray(outputs)
+  ) {
+    throw new Error(
+      `outputs must be an object, received ${JSON.stringify(outputs)}`,
+    )
   }
 
   const unknownKey = Object.keys(outputs).find(
@@ -37,6 +43,16 @@ export function assertOutputs(options: { outputs?: TOutputs }): void {
     throw new Error(
       `outputs.${unknownKey} is not supported: use ${OUTPUT_KEYS.join(', ')}.`,
     )
+  }
+
+  // A null would turn the step off, as defaults only replace undefined.
+  for (const key of ['listing', 'validate'] as const) {
+    const value = outputs[key]
+    if (value !== undefined && typeof value !== 'boolean') {
+      throw new Error(
+        `outputs.${key} must be a boolean, received ${String(value)}`,
+      )
+    }
   }
 
   const { files } = outputs
