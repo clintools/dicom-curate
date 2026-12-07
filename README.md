@@ -302,7 +302,8 @@ const options: OrganizeOptions = {
 | `'preview'`  | only in returned `mappings` and `outputFilePath` | no           | `skipWrite`                         |
 | `false`      | no                                               | no           | `skipWrite` and `skipModifications` |
 
-- First pass of a 2-pass spec: `{ files: false, validate: false }`. The second pass needs no `outputs`.
+- Curated files and the `listing` from one run: the default, if the spec has `collect`.
+- Mapping table built from the `listing`: needs two runs. Collect with `{ files: false, validate: false }`, then pass the completed table as `table` in a default run.
 - Summary table only: `{ files: false }`.
 - `validate: false` replaces `skipValidation`. Passing any of the three skip flags is an error.
 
