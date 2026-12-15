@@ -533,8 +533,12 @@ export async function curateOne({
           name: fileInfo.name,
           size: fileInfo.size,
           path: fileInfo.path,
-          mtime,
-          preMappedHash,
+          // Copied into fileInfoIndex, they would skip the file as unchanged once
+          // the spec gives it a path.
+          ...(notWrittenError !== EMPTY_OUTPUT_FILE_PATH_ERROR && {
+            mtime,
+            preMappedHash,
+          }),
         },
         curationTime: performance.now() - startTime,
       }

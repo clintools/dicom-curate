@@ -177,7 +177,11 @@ describe('curateOne empty output path', () => {
     const buffer = dicomDict.write({ allowInvalidVRLength: true })
     return {
       kind: 'blob',
-      blob: new Blob([buffer], { type: 'application/octet-stream' }),
+      // A File, so that curateOne has an mtime to compare.
+      blob: new File([buffer], 'test.dcm', {
+        type: 'application/octet-stream',
+        lastModified: 1,
+      }),
       path: 'study/subject',
       name: 'test.dcm',
       size: buffer.byteLength,
@@ -194,6 +198,27 @@ describe('curateOne empty output path', () => {
     expect(result.errors).toEqual([EMPTY_OUTPUT_FILE_PATH_ERROR])
     expect(result.mappedBlob).toBeUndefined()
     expect(result.outputFilePath).toBeUndefined()
+  })
+
+  it('fails the file again once its fileInfo is the previous one', async () => {
+    const args = {
+      fileInfo: fileInfo(),
+      // Never written to: the file fails before any write.
+      outputTarget: { directory: '/does/not/exist' },
+      mappingOptions: { curationSpec: emptyPathSpec },
+    }
+
+    // A hash to compare makes curateOne compute this file's.
+    const first = await curateOne({
+      ...args,
+      previousSourceFileInfo: { preMappedHash: 'changed' },
+    })
+    const second = await curateOne({
+      ...args,
+      previousSourceFileInfo: first.fileInfo,
+    })
+
+    expect(second.errors).toEqual([EMPTY_OUTPUT_FILE_PATH_ERROR])
   })
 
   it('does not fail a run that skips the write', async () => {
