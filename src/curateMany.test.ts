@@ -231,6 +231,12 @@ describe('curateMany', () => {
         { validate: false },
         'must set outputs.files',
       ],
+      [
+        'summary, listing: false',
+        summarySpec,
+        { files: false, listing: false },
+        'needs outputs.listing',
+      ],
     ])('rejects %s', async (_, spec, outputs, message) => {
       await expect(run(spec, outputs)).rejects.toThrow(message)
       expect(mappingWorkerPool.dispatchMappingJobs).not.toHaveBeenCalled()
