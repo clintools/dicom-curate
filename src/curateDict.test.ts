@@ -375,6 +375,39 @@ describe('curateDict basic functionality', () => {
     expect(allUIDsReplacedWithSameValue).toBe(true)
   })
 
+  it.each([
+    'Hashed',
+    'Off',
+    'On',
+  ] as const)('names the file with the written SOP Instance UID when retainUIDsOption is %s', (retainUIDsOption) => {
+    const options = {
+      ...defaultTestOptions,
+      curationSpec: specWithOptions({
+        dicomPS315EOptions: {
+          cleanDescriptorsOption: false,
+          cleanDescriptorsExceptions: [],
+          retainLongitudinalTemporalInformationOptions: 'Full' as const,
+          retainPatientCharacteristicsOption: [],
+          retainDeviceIdentityOption: true,
+          retainUIDsOption,
+          retainSafePrivateOption: 'Quarantine',
+          retainInstitutionIdentityOption: true,
+        },
+      }),
+    }
+
+    const result = curateDict(passingFilename, sample, options)
+    verifyNoErrors(result)
+
+    const { SOPInstanceUID } = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
+      result.dicomData.dict,
+    )
+    // The name is <Modality>_<SOPInstanceUID>.dcm.
+    expect(result.mapResults.outputFilePath?.split('_').at(-1)).toBe(
+      `${SOPInstanceUID}.dcm`,
+    )
+  })
+
   it('removes all descriptors when cleanDescriptorsOption is true with no exceptions', () => {
     const optionsWithAllDescriptorsRemoved = {
       ...defaultTestOptions,

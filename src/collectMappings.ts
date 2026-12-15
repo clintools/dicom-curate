@@ -150,8 +150,13 @@ export default function collectMappings(
       mapResults,
       originalDicomDict: dicomData.dict,
     })
-    // if de-identified, use mapped SOP Instance UID as filename (avoid PII)
-    const mappedInstanceUID = naturalData.SOPInstanceUID
+    // Name the file with the UID written into it, keeping the source UID out of
+    // the path. deidentifyPS315E only records the replacement: curateDict applies it.
+    const uidMapping = mapResults.mappings.SOPInstanceUID
+    const mappedInstanceUID =
+      uidMapping?.[1] === 'replace' && typeof uidMapping[3] === 'string'
+        ? uidMapping[3]
+        : naturalData.SOPInstanceUID
     if (mapResults.outputFilePath && mappedInstanceUID) {
       const parts = mapResults.outputFilePath.split('/')
       parts[parts.length - 1] = `${modality}_${mappedInstanceUID}.dcm`
