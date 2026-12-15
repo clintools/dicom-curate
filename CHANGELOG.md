@@ -1,3 +1,24 @@
+# [0.47.0](https://github.com/clintools/dicom-curate/compare/v0.46.0...v0.47.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* check dateOffset and summary specs against outputs.files ([3127418](https://github.com/clintools/dicom-curate/commit/3127418c955833c32b8048373e4a907e65ed6426))
+* don't skip a file that failed for an empty output path on the next run ([0af39e2](https://github.com/clintools/dicom-curate/commit/0af39e29e03fcad9334740971a74fa7e73f8ed85))
+* fail a file with an empty output path instead of writing it ([d46439d](https://github.com/clintools/dicom-curate/commit/d46439dd8d54923bf86ac1686c3faa538ab41a36))
+* ignore undefined additionalData keys when composing specs ([1d947a9](https://github.com/clintools/dicom-curate/commit/1d947a9d7ccc5f9c0361b39e621e357a09288ac5))
+* reject a summary spec run with outputs.listing false ([8bd307a](https://github.com/clintools/dicom-curate/commit/8bd307a9ad68e14910f86956635c9b2bb7cd6d36))
+* reject non-boolean outputs.listing and outputs.validate ([e76e037](https://github.com/clintools/dicom-curate/commit/e76e037cabbcc58ed1d4dd3078d7f21b4cfca4d2))
+* return the blob for an empty path with no output target ([4a8b895](https://github.com/clintools/dicom-curate/commit/4a8b8951d4d41ca17a75e6aef81a32dea3b58b9b))
+* return the listing of a file whose output is unchanged ([16cc032](https://github.com/clintools/dicom-curate/commit/16cc032f53169f0f0ab612ec586a07ab8bacec20))
+
+
+### Features
+
+* let a spec combine mapping, collect and summary output (spec 4.0) ([5cd5386](https://github.com/clintools/dicom-curate/commit/5cd5386b51e18adc24b51d8b07e9d100081e6ac3))
+* merge additionalData per key when composing specs ([2423194](https://github.com/clintools/dicom-curate/commit/2423194c54411a65eb24a729ecbff0722f1c568d))
+* replace the skip flags with an outputs run option ([595ae7c](https://github.com/clintools/dicom-curate/commit/595ae7c88d9e56eeec8a432d0c8f2115105e5a3c))
+
 # [0.46.0](https://github.com/clintools/dicom-curate/compare/v0.45.0...v0.46.0) (2026-12-01)
 
 
