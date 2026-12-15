@@ -274,6 +274,14 @@ async function collectMappingOptions(
     )
   }
 
+  const outputs = resolveOutputs(organizeOptions.outputs)
+
+  if (additionalData?.output && !outputs.listing) {
+    throw new Error(
+      'A spec with additionalData.output needs outputs.listing: the summary is built from it.',
+    )
+  }
+
   // Parse the column mappings if the spec requires them and they exist.
   // The need for mapping can come from additionalData or from the
   // retainLongitudinalTemporalInformationOptions option
@@ -291,7 +299,7 @@ async function collectMappingOptions(
   const dateOffset = organizeOptions.dateOffset
 
   if (
-    resolveOutputs(organizeOptions.outputs).modify &&
+    outputs.modify &&
     requiresDateOffset(deIdOpts) &&
     !dateOffset?.match(iso8601)
   ) {
