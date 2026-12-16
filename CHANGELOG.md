@@ -1,3 +1,11 @@
+## [0.47.1](https://github.com/clintools/dicom-curate/compare/v0.47.0...v0.47.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* keep the source SOP Instance UID out of the path in the filename test and docs ([c80b565](https://github.com/clintools/dicom-curate/commit/c80b5659293ce31a010754055bef3b25197be1c9))
+* name de-identified files with the mapped SOP Instance UID ([a73dd65](https://github.com/clintools/dicom-curate/commit/a73dd65b0d28b501abf96344d2ec2105a5b06d74))
+
 # [0.47.0](https://github.com/clintools/dicom-curate/compare/v0.46.0...v0.47.0) (2026-12-15)
 
 
