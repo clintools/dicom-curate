@@ -150,8 +150,9 @@ export default function collectMappings(
       mapResults,
       originalDicomDict: dicomData.dict,
     })
-    // Name the file with the UID written into it, keeping the source UID out of
-    // the path. deidentifyPS315E only records the replacement: curateDict applies it.
+    // Name the file with the de-identified UID, keeping the source UID out of the
+    // path. deidentifyPS315E only records the replacement: curateDict applies it.
+    // A UID set by modifyDicomHeader isn't reflected (#357).
     const uidMapping = mapResults.mappings.SOPInstanceUID
     const mappedInstanceUID =
       uidMapping?.[1] === 'replace' && typeof uidMapping[3] === 'string'
