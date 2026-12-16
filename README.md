@@ -484,6 +484,8 @@ export function myCurationSpec(): TCurationSpecification {
 
 Note: `parser.getFilePathComp()` still returns **input** path components inside `postExclude`, the same as in `preExclude`. Only `parser.outputFilePath` reflects the post-mapping location, as a full string.
 
+For a de-identified file, the name in `parser.outputFilePath` is `<Modality>_<SOPInstanceUID>.dcm`, with the de-identified UID.
+
 ```ts
 export function myCurationSpec(): TCurationSpecification {
   return {

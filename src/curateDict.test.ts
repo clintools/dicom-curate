@@ -376,10 +376,10 @@ describe('curateDict basic functionality', () => {
   })
 
   it.each([
-    'Hashed',
-    'Off',
-    'On',
-  ] as const)('names the file with the written SOP Instance UID when retainUIDsOption is %s', (retainUIDsOption) => {
+    ['Hashed', false],
+    ['Off', false],
+    ['On', true],
+  ] as const)('names the file with the written SOP Instance UID when retainUIDsOption is %s', (retainUIDsOption, keepsSourceUID) => {
     const options = {
       ...defaultTestOptions,
       curationSpec: specWithOptions({
@@ -406,6 +406,9 @@ describe('curateDict basic functionality', () => {
     expect(result.mapResults.outputFilePath?.split('_').at(-1)).toBe(
       `${SOPInstanceUID}.dcm`,
     )
+    expect(
+      result.mapResults.outputFilePath?.includes('1.2.941.12368.1.2.4.09'),
+    ).toBe(keepsSourceUID)
   })
 
   it('removes all descriptors when cleanDescriptorsOption is true with no exceptions', () => {
