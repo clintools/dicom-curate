@@ -342,6 +342,10 @@ export type TMapResults = {
   // Set when the file was excluded by a preExclude or postExclude in the curation spec.
   // 'pre': excluded before mapping (original tags); 'post': excluded after output path computed.
   excluded?: 'pre' | 'post'
+  // Set when the table has no row for the file and its `listing` is returned. The
+  // file is not written, and `errors` has no entry for the missing row unless
+  // `preExclude` or `postExclude` looked it up too.
+  unmapped?: true
   // Time in ms for curation logic
   curationTime?: number
 }

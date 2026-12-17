@@ -203,7 +203,7 @@ describe('createMappingHandler', () => {
 
     const error = emitted.find((m) => m.response === 'error')
     expect(error).toBeDefined()
-    expect(String(error!.error)).toContain('No row for')
+    expect(String(error!.error)).toContain('MissingRowError: No row for')
     // fileInfo travels with the error so the main thread can recover the slot.
     expect(error!.fileInfo?.name).toBe('file.dcm')
   })

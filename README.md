@@ -304,6 +304,7 @@ const options: OrganizeOptions = {
 
 - Curated files and the `listing` from one run: the default, if the spec has `collect`.
 - Mapping table built from the `listing`: needs two runs. Collect with `{ files: false, validate: false }`, then pass the completed table as `table` in a default run.
+- Files added since the table was completed: the default run returns them with `unmapped: true` and their `listing`, and doesn't write them. Add their rows and run again; no second collect run is needed. Check `unmapped` as well as `errors`, which has no entry for a missing row. Without a `listing`, a missing row is a per-file error.
 - Summary table only: `{ files: false }`. `curateMany` requires an explicit `files` if the spec has `output`, no `mapping` and de-identification `'Off'`, so a summary spec can't write identifiable files by default.
 - `validate: false` replaces `skipValidation`. Passing any of the three skip flags is an error.
 
@@ -505,7 +506,7 @@ export function myCurationSpec(): TCurationSpecification {
 
 - **Exclusions are re-evaluated on every run.** When a `preExclude` or `postExclude` is configured, the "unchanged source bytes" short-circuit is disabled so an exclusion added in a later run takes effect even if the file itself didn't change.
 - **Composition across multiple specs is OR.** When `composeSpecs` merges specs that each define `preExclude` / `postExclude`, the composed function excludes a file if **any** spec's function returns `true`. Evaluation short-circuits on the first `true`.
-- **Exceptions are fail-safe.** If an exclusion function throws, the file is treated as **included** and the error message is appended to `mapResults.errors`.
+- **Exceptions are fail-safe.** If an exclusion function throws, the file is treated as **included** and the error message is appended to `mapResults.errors`. This covers a `getMapping` call that finds no table row: on its own, it doesn't set `unmapped`.
 
 ### Result shape
 

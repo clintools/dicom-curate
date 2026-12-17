@@ -11,10 +11,12 @@ import {
   TOP_PIXEL_BYTE,
   TOP_PIXEL_LENGTH,
 } from '../testutils/iconImageFixture'
+import { extractColumnMappings } from './csvMapping'
 import {
   curateOne,
   EMPTY_OUTPUT_FILE_PATH_ERROR,
   NESTED_ENCAPSULATED_PIXEL_DATA_ERROR,
+  type TCurateOneArgs,
 } from './curateOne'
 import { hash } from './hash'
 import type {
@@ -2003,5 +2005,75 @@ describe('curateOne Icon Image Sequence from dicom-synth fixtures (#331)', () =>
     expect(bytesOf(reparsed.dict['7FE00010'].Value![0])).toEqual(
       Array(TOP_PIXEL_LENGTH).fill(TOP_PIXEL_BYTE),
     )
+  })
+})
+
+describe('curateOne with no table row', () => {
+  it('maps the file once its row is added, though its source is unchanged', async () => {
+    const { buffer } = await generateFile({
+      type: 'valid-image',
+      modality: 'CT',
+      tags: { PatientID: 'OLD-ID' },
+    })
+    const mapping = {
+      subject: {
+        value: (p) => p.getDicom('PatientID'),
+        lookup: (row) => row.oldId,
+        replace: (row) => row.newId,
+      },
+    } satisfies NonNullable<TCurationSpecification['additionalData']>['mapping']
+    const curationSpec = (): TCurationSpecification => ({
+      version: '4.0',
+      inputPathPattern: '',
+      hostProps: {},
+      dicomPS315EOptions: 'Off',
+      additionalData: {
+        mapping,
+        collect: () => ({ lookups: {}, info: [], collect: [] }),
+      },
+      modifyDicomHeader: (p) => ({
+        PatientID: String(p.getMapping!('subject')),
+      }),
+      outputFilePathComponents: () => ['out', 'test.dcm'],
+      errors: () => [],
+    })
+    // A File, so that curateOne has an mtime to compare.
+    const blob = new File([new Uint8Array(buffer)], 'test.dcm', {
+      lastModified: 1,
+    })
+    const run = (
+      table: { oldId: string; newId: string }[],
+      previousSourceFileInfo?: TCurateOneArgs['previousSourceFileInfo'],
+    ) =>
+      curateOne({
+        fileInfo: {
+          kind: 'blob',
+          blob,
+          path: 'input',
+          name: 'test.dcm',
+          size: blob.size,
+        },
+        outputTarget: {},
+        mappingOptions: {
+          curationSpec,
+          columnMappings: extractColumnMappings(table, mapping),
+        },
+        previousSourceFileInfo,
+      })
+
+    // A hash to compare makes curateOne compute this file's.
+    const unmapped = await run([], { preMappedHash: 'changed' })
+    expect(unmapped.unmapped).toBe(true)
+    expect(unmapped.mappingRequired).toBe(true)
+    expect(unmapped.listing).toBeDefined()
+    expect(unmapped.mappedBlob).toBeUndefined()
+
+    const mapped = await run(
+      [{ oldId: 'OLD-ID', newId: 'NEW-ID' }],
+      unmapped.fileInfo,
+    )
+    expect(mapped.unmapped).toBeUndefined()
+    expect(mapped.mappedBlob).toBeDefined()
+    expect(mapped.mappings!.PatientID[3]).toBe('NEW-ID')
   })
 })

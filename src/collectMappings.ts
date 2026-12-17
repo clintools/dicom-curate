@@ -2,10 +2,16 @@ import type { TDicomData, TNaturalData } from 'dcmjs'
 import * as dcmjs from 'dcmjs'
 import { get as _get } from 'lodash'
 import { composeSpecs } from './composeSpecs'
+import { MissingRowError } from './csvMapping'
 import deidentifyPS315E from './deidentifyPS315E'
 import getParser from './getParser'
 import { resolveOutputs } from './outputs'
-import type { TMappingOptions, TMapResults } from './types'
+import type {
+  TCurationSpecification,
+  TMappingOptions,
+  TMapResults,
+  TParser,
+} from './types'
 
 export default function collectMappings(
   inputFilePath: string,
@@ -58,8 +64,65 @@ export default function collectMappings(
     naturalMetaData,
   )
 
+  try {
+    applySpec({
+      inputFilePath,
+      dicomData,
+      dateOffset: mappingOptions.dateOffset,
+      outputs,
+      finalSpec,
+      parser,
+      naturalData,
+      mapResults,
+    })
+  } catch (e) {
+    if (!(e instanceof MissingRowError) || !mapResults.listing) throw e
+
+    return [
+      naturalData,
+      {
+        sourceInstanceUID: mapResults.sourceInstanceUID,
+        mappings: {},
+        // The key only: the looked-up value can identify the patient, and
+        // anomalies are shared with the server-bound log.
+        anomalies: outputs.write
+          ? [`Not written: no table row for ${e.mappingKey}`]
+          : [],
+        errors: mapResults.errors,
+        quarantine: {},
+        listing: mapResults.listing,
+        unmapped: true,
+      },
+    ]
+  }
+
+  return [naturalData, mapResults]
+}
+
+/**
+ * Run the spec's hooks, filling in `mapResults`. Throws MissingRowError if a hook
+ * looks up a value the table has no row for.
+ */
+function applySpec({
+  inputFilePath,
+  dicomData,
+  dateOffset,
+  outputs,
+  finalSpec,
+  parser,
+  naturalData,
+  mapResults,
+}: {
+  inputFilePath: string
+  dicomData: TDicomData
+  dateOffset: TMappingOptions['dateOffset']
+  outputs: ReturnType<typeof resolveOutputs>
+  finalSpec: TCurationSpecification
+  parser: TParser
+  naturalData: TNaturalData
+  mapResults: TMapResults
+}): void {
   // preExclude: original DICOM tags visible via parser.getDicom / parser.getMetaDicom
-  let preExcludeError: string | undefined
   try {
     if (finalSpec.preExclude?.(parser)) {
       mapResults.excluded = 'pre'
@@ -73,25 +136,17 @@ export default function collectMappings(
           `Skipped pre-excluded file: ${parser.getFilePathComp(parser.FILENAME)}`,
         )
       }
-      return [naturalData, mapResults]
+      return
     }
   } catch (e) {
-    preExcludeError = `preExclude threw an error: ${e instanceof Error ? e.message : String(e)} — treating file as included (fail-safe)`
+    mapResults.errors.push(
+      `preExclude threw an error: ${e instanceof Error ? e.message : String(e)} — treating file as included (fail-safe)`,
+    )
   }
 
-  // List all validation errors
-  if (outputs.validate) {
-    mapResults.errors = finalSpec
-      .errors(parser)
-      .filter(([, failure]) => failure)
-      .map(([message]) => message)
-  }
-
-  if (preExcludeError) {
-    mapResults.errors.push(preExcludeError)
-  }
-
-  // Not gated on outputs.write: a write run returns the listing too.
+  // Not gated on outputs.write: a write run returns the listing too. Runs
+  // before errors(), which can call getMapping: a file with no table row still
+  // needs its listing.
   if (outputs.listing && finalSpec.additionalData?.collect) {
     const { lookups, info, collect } = finalSpec.additionalData.collect(parser)
     const collectByValue = collect.map((item) => {
@@ -123,6 +178,16 @@ export default function collectMappings(
     mapResults.listing = { info: cleanedInfo, collectByValue, lookups }
   }
 
+  // List all validation errors, ahead of any preExclude failure
+  if (outputs.validate) {
+    mapResults.errors.unshift(
+      ...finalSpec
+        .errors(parser)
+        .filter(([, failure]) => failure)
+        .map(([message]) => message),
+    )
+  }
+
   if (outputs.modify) {
     mapResults.outputFilePath = finalSpec
       .outputFilePathComponents(parser)
@@ -142,14 +207,18 @@ export default function collectMappings(
   }
   const modality = modalityStr.trim().replace(/\W/g, '') || 'OT'
 
+  // Where deidentifyPS315E's errors sit in mapResults.errors.
+  let deidentifyErrors = { start: 0, count: 0 }
   if (outputs.modify && finalSpec.dicomPS315EOptions !== 'Off') {
+    const start = mapResults.errors.length
     deidentifyPS315E({
       naturalData,
       dicomPS315EOptions: finalSpec.dicomPS315EOptions,
-      dateOffset: mappingOptions.dateOffset,
+      dateOffset,
       mapResults,
       originalDicomDict: dicomData.dict,
     })
+    deidentifyErrors = { start, count: mapResults.errors.length - start }
     // Name the file with the de-identified UID, keeping the source UID out of the
     // path. deidentifyPS315E only records the replacement: curateDict applies it.
     // A UID set by modifyDicomHeader isn't reflected (#357).
@@ -196,7 +265,7 @@ export default function collectMappings(
           `Skipped post-excluded file: ${parser.getFilePathComp(parser.FILENAME)}`,
         )
       }
-      return [naturalData, mapResults]
+      return
     }
   } catch (e) {
     mapResults.errors.push(
@@ -209,7 +278,17 @@ export default function collectMappings(
   // - Note the mappingFunctions return a dictionary called 'dicomModifications' of functions to call
   //   for each tag they want to map
   if (outputs.modify) {
-    const dicomMap = finalSpec.modifyDicomHeader(parser)
+    let dicomMap: ReturnType<TCurationSpecification['modifyDicomHeader']>
+    try {
+      dicomMap = finalSpec.modifyDicomHeader(parser)
+    } catch (e) {
+      // An unmapped file drops its de-identification, errors included, as it
+      // isn't written.
+      if (e instanceof MissingRowError) {
+        mapResults.errors.splice(deidentifyErrors.start, deidentifyErrors.count)
+      }
+      throw e
+    }
     for (const attrPath in dicomMap) {
       // This overrides any default action if attrPath is the same
       mapResults.mappings[attrPath] = [
@@ -220,6 +299,4 @@ export default function collectMappings(
       ]
     }
   }
-
-  return [naturalData, mapResults]
 }
