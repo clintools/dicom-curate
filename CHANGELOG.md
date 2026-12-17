@@ -1,3 +1,10 @@
+# [0.48.0](https://github.com/clintools/dicom-curate/compare/v0.47.1...v0.48.0) (2026-12-17)
+
+
+### Features
+
+* return the listing of a file with no table row ([c92d584](https://github.com/clintools/dicom-curate/commit/c92d5847d910df5b357d04f6411da1077287eab8))
+
 ## [0.47.1](https://github.com/clintools/dicom-curate/compare/v0.47.0...v0.47.1) (2026-12-16)
 
 
