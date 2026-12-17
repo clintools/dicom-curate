@@ -520,6 +520,19 @@ export async function curateOne({
       return clonedMapResults
     }
 
+    // No mtime or hash in fileInfo: copied into fileInfoIndex, they would skip the
+    // file as unchanged once the table has its row.
+    if (clonedMapResults.unmapped) {
+      clonedMapResults.mappingRequired = true
+      clonedMapResults.fileInfo = {
+        name: fileInfo.name,
+        size: fileInfo.size,
+        path: fileInfo.path,
+      }
+      clonedMapResults.curationTime = performance.now() - startTime
+      return clonedMapResults
+    }
+
     // Without a target the result is a Blob, which needs no path.
     const hasOutputTarget =
       outputTarget?.directory !== undefined ||

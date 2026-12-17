@@ -94,7 +94,7 @@ describe('direct CSV-load mapping through real workers', () => {
     expect(listFilesRecursive(outputDir)).toEqual([])
   })
 
-  it('fails only the unmapped files and still writes the mapped ones', async () => {
+  it('fails only the unmapped files when no listing is returned', async () => {
     const { inputDir, outputDir } = workspace()
     const count = 6
     const mappedCount = 4
@@ -109,6 +109,7 @@ describe('direct CSV-load mapping through real workers', () => {
       integrationOptions(inputDir, outputDir, csvMappingSpec(), {
         workerCount: 2,
         table,
+        outputs: { listing: false },
       }),
     )
 
@@ -148,5 +149,51 @@ describe('direct CSV-load mapping through real workers', () => {
     }
 
     expect(listFilesRecursive(outputDir)).toHaveLength(mappedCount)
+  })
+
+  it('returns the listing of unmapped files, so one more run writes them', async () => {
+    const { inputDir, outputDir } = workspace()
+    const count = 6
+    const mappedCount = 4
+    const written = await writeImages(inputDir, count)
+
+    const table = written.slice(0, mappedCount).map((w, i) => ({
+      oldId: w.patientId,
+      newId: mappedId(i),
+    }))
+    const run = async (rows: typeof table) => {
+      const { result } = await runCapturingProgress(
+        integrationOptions(inputDir, outputDir, csvMappingSpec(), {
+          workerCount: 2,
+          table: rows,
+        }),
+      )
+      return result.mapResultsList
+    }
+
+    const first = await run(table)
+    expect(first).toHaveLength(count)
+    expect(first.flatMap((r) => r.errors)).toEqual([])
+    expect(listFilesRecursive(outputDir)).toHaveLength(mappedCount)
+
+    const unmapped = first.filter((r) => r.unmapped)
+    expect(
+      new Map(unmapped.map((r) => [r.fileInfo?.name, r.listing?.lookups])),
+    ).toEqual(
+      new Map(
+        written
+          .slice(mappedCount)
+          .map((w) => [w.name, { PatientID: w.patientId }]),
+      ),
+    )
+
+    const added = unmapped.map((r, i) => ({
+      oldId: r.listing!.lookups.PatientID,
+      newId: mappedId(mappedCount + i),
+    }))
+    const second = await run([...table, ...added])
+
+    expect(second.filter((r) => r.unmapped)).toEqual([])
+    expect(listFilesRecursive(outputDir)).toHaveLength(count)
   })
 })

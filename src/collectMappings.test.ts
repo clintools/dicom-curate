@@ -2,7 +2,9 @@ import * as dcmjs from 'dcmjs'
 import { sample } from '../testdata/sample'
 import collectMappings from './collectMappings'
 import { sample2PassCurationSpecification } from './config/sample2PassCurationSpecification'
-import type { TCurationSpecification, TMappingOptions } from './types'
+import { extractColumnMappings } from './csvMapping'
+import { defaultPs315Options } from './deidentifyPS315E'
+import type { TCurationSpecification, TMappingOptions, TParser } from './types'
 
 // A minimal spec that maps input path 'study/subject/test.dcm' to the same
 // output path, so no filename replacement occurs and outputFilePath is predictable.
@@ -360,6 +362,150 @@ describe('collectMappings outputs', () => {
 
     expect(listing!.collectByValue.length).toBeGreaterThan(0)
     expect(errors).toEqual([])
+  })
+})
+
+describe('collectMappings with no table row', () => {
+  const additionalData = {
+    mapping: {
+      subject: {
+        value: () => 'PATIENT-1',
+        lookup: (row) => row.oldId,
+        replace: (row) => row.newId,
+      },
+    },
+    collect: () => ({
+      lookups: { subject: 'PATIENT-1' },
+      info: [],
+      collect: [],
+    }),
+  } satisfies TCurationSpecification['additionalData']
+
+  const listing = {
+    lookups: { subject: 'PATIENT-1' },
+    info: [],
+    collectByValue: [],
+  }
+
+  const subject = (parser: TParser) => String(parser.getMapping!('subject'))
+
+  // The table has a row, but not this file's.
+  const run = (
+    overrides: Partial<TCurationSpecification>,
+    outputs?: TMappingOptions['outputs'],
+  ) =>
+    collectMappings('study/subject/test.dcm', sample, {
+      curationSpec: makeSpec({
+        additionalData,
+        dicomPS315EOptions: defaultPs315Options,
+        ...overrides,
+      }),
+      columnMappings: extractColumnMappings(
+        [{ oldId: 'OTHER', newId: 'NEW' }],
+        additionalData.mapping,
+      ),
+      outputs,
+    })[1]
+
+  const missInErrors: Partial<TCurationSpecification> = {
+    errors: (p) => [['bad subject', subject(p) === '']],
+  }
+  const missInHeader: Partial<TCurationSpecification> = {
+    modifyDicomHeader: (p) => ({ PatientID: subject(p) }),
+  }
+  const hooks: [string, Partial<TCurationSpecification>][] = [
+    ['errors', missInErrors],
+    [
+      'outputFilePathComponents',
+      { outputFilePathComponents: (p) => [subject(p), 'test.dcm'] },
+    ],
+    ['modifyDicomHeader', missInHeader],
+  ]
+
+  it.each(hooks)('returns only the listing when %s finds no row', (_, hook) => {
+    // Exact, so mappings from the de-identification before modifyDicomHeader
+    // would fail it.
+    expect(run(hook)).toEqual({
+      sourceInstanceUID: expect.any(String),
+      mappings: {},
+      anomalies: ['Not written: no table row for subject'],
+      errors: [],
+      quarantine: {},
+      listing,
+      unmapped: true,
+    })
+  })
+
+  it.each(hooks)('throws from %s when no listing is returned', (_, hook) => {
+    expect(() => run(hook, { listing: false })).toThrow('No row for subject')
+    expect(() =>
+      run({ ...hook, additionalData: { mapping: additionalData.mapping } }),
+    ).toThrow('No row for subject')
+  })
+
+  it('keeps validation and postExclude errors but not de-identification ones', () => {
+    // No dateOffset, so de-identification records an error per date.
+    const result = run({
+      ...missInHeader,
+      errors: () => [['bad file', true]],
+      postExclude: () => {
+        throw new Error('boom')
+      },
+      dicomPS315EOptions: {
+        ...defaultPs315Options,
+        retainLongitudinalTemporalInformationOptions: 'Offset',
+      },
+    })
+
+    expect(result.unmapped).toBe(true)
+    expect(result.errors).toEqual([
+      'bad file',
+      'postExclude threw an error: boom — treating file as included (fail-safe)',
+    ])
+  })
+
+  it('throws any other hook error', () => {
+    const modifyDicomHeader = () => {
+      throw new Error('boom')
+    }
+
+    expect(() => run({ modifyDicomHeader })).toThrow('boom')
+  })
+
+  it('maps a file whose spec handles the missing row', () => {
+    const result = run({
+      modifyDicomHeader: (p) => {
+        try {
+          return { PatientID: subject(p) }
+        } catch {
+          return { PatientID: 'FALLBACK' }
+        }
+      },
+    })
+
+    expect(result.unmapped).toBeUndefined()
+    expect(result.mappings.PatientID[3]).toBe('FALLBACK')
+  })
+
+  it("adds no anomaly for 'preview', which never writes", () => {
+    const result = run(missInHeader, { files: 'preview' })
+
+    expect(result.unmapped).toBe(true)
+    expect(result.anomalies).toEqual([])
+  })
+
+  it('keeps a preExclude failure', () => {
+    const result = run({
+      ...missInErrors,
+      preExclude: () => {
+        throw new Error('boom')
+      },
+    })
+
+    expect(result.unmapped).toBe(true)
+    expect(result.errors).toEqual([
+      'preExclude threw an error: boom — treating file as included (fail-safe)',
+    ])
   })
 })
 

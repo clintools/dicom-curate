@@ -80,6 +80,17 @@ export function extractCsvMappings(
   return extractColumnMappings(rows, mapping)
 }
 
+export class MissingRowError extends Error {
+  override readonly name = 'MissingRowError'
+
+  constructor(
+    readonly mappingKey: string,
+    value: TFieldValue,
+  ) {
+    super(`No row for ${mappingKey} / ${value}`)
+  }
+}
+
 export function getCsvMapping(
   columnMappings: TColumnMappings,
   mapping: TMappedValues,
@@ -89,7 +100,7 @@ export function getCsvMapping(
   const rowIdx = columnMappings.rowIndexByFieldValue[mappingKey][value]
 
   if (rowIdx == null) {
-    throw new Error(`No row for ${mappingKey} / ${value}`)
+    throw new MissingRowError(mappingKey, value)
   }
 
   return mapping[mappingKey].replace(columnMappings.rows[rowIdx])
