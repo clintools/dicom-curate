@@ -83,11 +83,10 @@ export function extractCsvMappings(
 export class MissingRowError extends Error {
   override readonly name = 'MissingRowError'
 
-  constructor(
-    readonly mappingKey: string,
-    value: TFieldValue,
-  ) {
-    super(`No row for ${mappingKey} / ${value}`)
+  // The key only: the value can identify the patient, and errors are shared
+  // with the server-bound log.
+  constructor(readonly mappingKey: string) {
+    super(`No row for ${mappingKey}`)
   }
 }
 
@@ -100,7 +99,7 @@ export function getCsvMapping(
   const rowIdx = columnMappings.rowIndexByFieldValue[mappingKey][value]
 
   if (rowIdx == null) {
-    throw new MissingRowError(mappingKey, value)
+    throw new MissingRowError(mappingKey)
   }
 
   return mapping[mappingKey].replace(columnMappings.rows[rowIdx])
