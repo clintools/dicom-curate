@@ -50,6 +50,14 @@ describe('extractCsvMappings', () => {
       'oldV1',
     )
   })
+
+  it('names the key but not the value when there is no row', () => {
+    const columnMappings = extractCsvMappings(csvText, mapping)
+
+    expect(() =>
+      getCsvMapping(columnMappings, mapping, 'oldToNew', 'unknownV'),
+    ).toThrow(/^No row for oldToNew$/)
+  })
 })
 
 describe('extractColumnMappings with 2-key specification', () => {
