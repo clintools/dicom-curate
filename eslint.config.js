@@ -56,7 +56,8 @@ export default [
                 'The transfer engine imports only modules in src/engine. Pass what it needs from the DICOM code in through a binding.',
             },
             {
-              group: ['dcmjs', 'dcmjs/*'],
+              // dicom-curate resolves to src/index.ts through tsconfig paths.
+              group: ['dcmjs', 'dcmjs/*', 'dicom-curate', 'dicom-curate/*'],
               message: 'The transfer engine must not depend on DICOM.',
             },
           ],
