@@ -5,7 +5,7 @@
  * which is handled by the rollup-plugin-web-worker-loader plugin to inline
  * the worker code as Blob URLs in the UMD build.
  *
- * The second part of the magic happens in worker.ts.
+ * The second part of the magic happens in engine/worker.ts.
  */
 
 // @ts-expect-error - Worker imports are handled by rollup-plugin-web-worker-loader

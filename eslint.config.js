@@ -40,6 +40,31 @@ export default [
     },
   },
   {
+    // The transfer engine moves files without knowing what they hold: it
+    // imports its own modules and npm packages, never the DICOM code beside
+    // it (#340). Tests may still use the shared test utilities.
+    files: ['src/engine/**/*.ts'],
+    ignores: ['src/engine/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../*'],
+              message:
+                'The transfer engine imports only modules in src/engine. Pass what it needs from the DICOM code in through a binding.',
+            },
+            {
+              group: ['dcmjs', 'dcmjs/*'],
+              message: 'The transfer engine must not depend on DICOM.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['cli/**/*.js'],
     languageOptions: {
       globals: {

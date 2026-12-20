@@ -57,7 +57,7 @@ fixupNodeWorkerEnvironment()
     } catch {
       // Under Node the rejection happens before fixupNodeWorkerEnvironment()
       // installs globalThis.postMessage, so emit() itself throws. Go direct,
-      // matching the { data } wrapping the fixup applies (see worker.ts). If
+      // matching the { data } wrapping the fixup applies (see engine/worker.ts). If
       // worker_threads was itself the failure, the log above is the last word.
       void import('worker_threads')
         .then(({ parentPort }) => parentPort?.postMessage({ data: msg }))

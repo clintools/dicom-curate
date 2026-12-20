@@ -38,8 +38,8 @@ export default defineConfig({
         'src/**/*.integration.test.ts',
         'src/**/*.spec.ts',
         'src/**/*.d.ts',
-        // Thread wiring only; the logic they delegate to lives in scanCore.ts /
-        // applyMappingsCore.ts, which are covered by in-process unit tests.
+        // Thread wiring only; the logic they delegate to lives in engine/scanCore.ts
+        // and applyMappingsCore.ts, which are covered by in-process unit tests.
         // Excluded because Vitest v8 attributes nothing to code running inside a
         // worker_threads child, not because they are untested — the wiring is
         // exercised end-to-end via the dist/esm bundles in
