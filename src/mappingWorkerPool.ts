@@ -12,18 +12,19 @@ import type {
   UploadResult,
 } from './applyMappingsWorker'
 import { safeSerializeError } from './applyMappingsWorker'
-import { delay } from './delay'
-import { describeWorkerError } from './describeWorkerError'
-import { phiSafeToken } from './hash'
-import { getHttpInputHeaders, getHttpOutputHeaders } from './httpHeaders'
-import { resolveOutputs } from './outputs'
+import { delay } from './engine/delay'
+import { describeWorkerError } from './engine/describeWorkerError'
+import { phiSafeToken } from './engine/hash'
+import { getHttpInputHeaders, getHttpOutputHeaders } from './engine/httpHeaders'
 import {
   createS3CredentialResolver,
   resolveS3InputFileInfo,
   resolveS3OutputTarget,
   type TS3CredentialResolver,
   type TS3InputSource,
-} from './s3Credentials'
+} from './engine/s3Credentials'
+import { createWorker } from './engine/worker'
+import { resolveOutputs } from './outputs'
 import { serializeMappingOptions } from './serializeMappingOptions'
 import type {
   TCustomUploader,
@@ -37,7 +38,6 @@ import type {
   TUnlocatedFileInfo,
 } from './types'
 import { OUTPUT_FILE_PREFIX } from './types'
-import { createWorker } from './worker'
 
 // -------------------------------------------------------------------------
 // Types

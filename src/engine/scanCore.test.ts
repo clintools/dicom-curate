@@ -8,7 +8,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, posix, win32 } from 'node:path'
-import type { FileScanFileMsg } from '../testutils/workerTestHelpers'
+import type { FileScanFileMsg } from '../../testutils/workerTestHelpers'
 import type { FileScanMsg, ScanFilters } from './scanCore'
 import type { TInputPath, TS3BucketOptions, TS3Credentials } from './types'
 

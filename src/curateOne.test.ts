@@ -21,7 +21,7 @@ import {
   type TCurateOneArgs,
 } from './curateOne'
 import { defaultPs315Options } from './deidentifyPS315E'
-import { hash } from './hash'
+import { hash } from './engine/hash'
 import type {
   TCurationSpecification,
   TFileInfo,
@@ -1442,14 +1442,14 @@ describe('curateOne S3 output upload strategy', () => {
     // forwarded to lib-storage's Upload helper.
     mockUploadConstructor = vi.fn(() => ({ done: mockUploadDone }))
 
-    vi.doMock('./s3Client', () => ({
+    vi.doMock('./engine/s3Client', () => ({
       loadS3Client: vi.fn(async () => ({
         S3Client: vi.fn(() => ({ send: vi.fn() })),
         PutObjectCommand: vi.fn(),
       })),
     }))
 
-    vi.doMock('./libStorage', () => ({
+    vi.doMock('./engine/libStorage', () => ({
       loadLibStorage: vi.fn(async () => ({
         Upload: mockUploadConstructor,
       })),

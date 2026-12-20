@@ -1,9 +1,9 @@
-import { createScanHandler, type FileScanMsg } from './scanCore'
-import { fixupNodeWorkerEnvironment } from './worker'
+import { createScanHandler, type FileScanMsg } from './engine/scanCore'
+import { fixupNodeWorkerEnvironment } from './engine/worker'
 
 // Re-exported so existing importers keep their paths; defined in scanCore.ts.
-export type { FileScanMsg, FileScanRequest } from './scanCore'
-export { isS3KeyExcludedByName } from './scanCore'
+export type { FileScanMsg, FileScanRequest } from './engine/scanCore'
+export { isS3KeyExcludedByName } from './engine/scanCore'
 
 // Thread wiring only: scanning logic and message dispatch live in scanCore.ts
 // so they can be unit-tested in-process.

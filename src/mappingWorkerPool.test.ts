@@ -19,7 +19,7 @@ let workerCreationsBeforeFailure: number | null = null
 let pauseWorkerCreation = false
 let resumeWorkerCreation: (() => void) | null = null
 
-vi.doMock('./httpHeaders', () => ({
+vi.doMock('./engine/httpHeaders', () => ({
   getHttpInputHeaders: vi.fn(async (fileInfo: any) => {
     if (rejectAllHeaders) {
       throw new Error('Header provider unavailable')
@@ -40,7 +40,7 @@ vi.doMock('./httpHeaders', () => ({
   getHttpOutputHeaders: vi.fn(async (x: any) => x),
 }))
 
-vi.doMock('./worker', () => ({
+vi.doMock('./engine/worker', () => ({
   createWorker: vi.fn(async () => {
     if (failWorkerCreation) {
       throw new Error('Worker construction failed')

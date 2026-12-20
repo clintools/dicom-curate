@@ -3,7 +3,7 @@ import {
   type MappingEmit,
   type MappingResponse,
 } from './applyMappingsCore'
-import { fixupNodeWorkerEnvironment } from './worker'
+import { fixupNodeWorkerEnvironment } from './engine/worker'
 
 // Re-exported so existing importers keep their paths; defined in
 // applyMappingsCore.ts.

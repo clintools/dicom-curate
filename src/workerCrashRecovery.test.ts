@@ -33,7 +33,7 @@ import type { TCurationSpecification, TProgressMessage } from './types'
 
 let scanWorkerInstance: MockScanWorker | undefined
 
-vi.doMock('./worker', () => ({
+vi.doMock('./engine/worker', () => ({
   createWorker: async (scriptPath: string | URL, _options?: any) => {
     const urlStr = scriptPath.toString()
 

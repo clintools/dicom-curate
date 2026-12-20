@@ -1,20 +1,20 @@
 import * as dcmjs from 'dcmjs'
 import { assertRunOptions } from './assertRunOptions'
+import { composeSpecs } from './composeSpecs'
+import curateDict from './curateDict'
+import { describeParseError } from './describeParseError'
 import {
   cancellableReadableStreamIterable,
   LazyCompositeBlob,
   LazyFileBlob,
   readableStreamToAsyncIterable,
-} from './blobUtil'
-import { composeSpecs } from './composeSpecs'
-import createNestedDirectories from './createNestedDirectories'
-import curateDict from './curateDict'
-import { describeParseError } from './describeParseError'
-import { fetchWithRetry } from './fetchWithRetry'
-import { hash, hashStream, phiSafeToken } from './hash'
-import { loadLibStorage } from './libStorage'
+} from './engine/blobUtil'
+import createNestedDirectories from './engine/createNestedDirectories'
+import { fetchWithRetry } from './engine/fetchWithRetry'
+import { hash, hashStream, phiSafeToken } from './engine/hash'
+import { loadLibStorage } from './engine/libStorage'
+import { loadS3Client } from './engine/s3Client'
 import { assertOutputs, resolveOutputs } from './outputs'
-import { loadS3Client } from './s3Client'
 import type {
   TFileInfo,
   THashMethod,
