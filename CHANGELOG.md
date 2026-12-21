@@ -1,3 +1,10 @@
+## [0.48.1](https://github.com/clintools/dicom-curate/compare/v0.48.0...v0.48.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep the looked-up value out of the missing-row error ([06ff866](https://github.com/clintools/dicom-curate/commit/06ff8665a832b3dc7356393c538c0326598ca136))
+
 # [0.48.0](https://github.com/clintools/dicom-curate/compare/v0.47.1...v0.48.0) (2026-12-17)
 
 
