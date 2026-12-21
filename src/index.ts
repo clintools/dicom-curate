@@ -1,4 +1,5 @@
 import picomatch from 'picomatch'
+import { assertRunOptions } from './assertRunOptions'
 import { composeSpecs } from './composeSpecs'
 import { extractColumnMappings, type TColumnMappings } from './csvMapping'
 import { curateOne } from './curateOne'
@@ -29,21 +30,14 @@ import {
   type TMappingWorkerOptions,
   terminateAllWorkers,
 } from './mappingWorkerPool'
-import { iso8601 } from './offsetDateTime'
-import { assertOutputs, resolveOutputs } from './outputs'
+import { assertOutputs } from './outputs'
 import {
   createS3CredentialResolver,
   type TS3CredentialResolver,
 } from './s3Credentials'
 
 import type { FileScanMsg, FileScanRequest } from './scanDirectoryWorker'
-import type {
-  OrganizeOptions,
-  TCurationSpecification,
-  TFileInfo,
-  TProgressMessageDone,
-  TPs315Options,
-} from './types'
+import type { OrganizeOptions, TFileInfo, TProgressMessageDone } from './types'
 import { createWorker } from './worker'
 
 export type { SpecPart } from './composeSpecs'
@@ -62,17 +56,6 @@ export type {
   TProgressMessage,
   TPs315Options,
 } from './types'
-
-function requiresDateOffset(
-  deIdOpts: TPs315Options | 'Off',
-): deIdOpts is TPs315Options & {
-  retainLongitudinalTemporalInformationOptions: 'Offset'
-} {
-  return (
-    deIdOpts !== 'Off' &&
-    deIdOpts.retainLongitudinalTemporalInformationOptions === 'Offset'
-  )
-}
 
 /*
  * Directory scanner web worker management
@@ -252,35 +235,12 @@ async function collectMappingOptions(
   //
   const curationSpec = organizeOptions.curationSpec
 
-  let additionalData: TCurationSpecification['additionalData'] | undefined
-  let deIdOpts: TPs315Options | 'Off' = 'Off'
-
-  if (typeof curationSpec === 'function') {
-    ;({ dicomPS315EOptions: deIdOpts, additionalData } = composeSpecs(
-      curationSpec(),
-    ))
-  }
-
-  // With no mapping and no de-identification, a summary spec run by default could
-  // write identifiable files: writing must be explicit.
-  if (
-    additionalData?.output &&
-    !additionalData.mapping &&
-    deIdOpts === 'Off' &&
-    organizeOptions.outputs?.files === undefined
-  ) {
-    throw new Error(
-      "A spec with additionalData.output, no mapping and de-identification 'Off' must set outputs.files: false for the summary only, or 'curated' to write files too.",
-    )
-  }
-
-  const outputs = resolveOutputs(organizeOptions.outputs)
-
-  if (additionalData?.output && !outputs.listing) {
-    throw new Error(
-      'A spec with additionalData.output needs outputs.listing: the summary is built from it.',
-    )
-  }
+  const composedSpec =
+    typeof curationSpec === 'function'
+      ? composeSpecs(curationSpec())
+      : undefined
+  if (composedSpec) assertRunOptions(composedSpec, organizeOptions)
+  const additionalData = composedSpec?.additionalData
 
   // Parse the column mappings if the spec requires them and they exist.
   // The need for mapping can come from additionalData or from the
@@ -297,16 +257,6 @@ async function collectMappingOptions(
   const hashPartSize = organizeOptions.hashPartSize
 
   const dateOffset = organizeOptions.dateOffset
-
-  if (
-    outputs.modify &&
-    requiresDateOffset(deIdOpts) &&
-    !dateOffset?.match(iso8601)
-  ) {
-    throw new Error(
-      'When using "Offset" for retainLongitudinalTemporalInformationOptions, an iso8601 compatible dateOffset must be provided.',
-    )
-  }
 
   return {
     outputTarget,
