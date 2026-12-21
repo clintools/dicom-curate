@@ -305,7 +305,7 @@ const options: OrganizeOptions = {
 - Curated files and the `listing` from one run: the default, if the spec has `collect`.
 - Mapping table built from the `listing`: needs two runs. Collect with `{ files: false, validate: false }`, then pass the completed table as `table` in a default run.
 - Files added since the table was completed: the default run returns them with `unmapped: true` and their `listing`, and doesn't write them. Add their rows and run again; no second collect run is needed. Check `unmapped` as well as `errors`, which has no entry for a missing row. Without a `listing`, a missing row is a per-file error.
-- Summary table only: `{ files: false }`. `curateMany` requires an explicit `files` if the spec has `output`, no `mapping` and de-identification `'Off'`, so a summary spec can't write identifiable files by default.
+- Summary table only: `{ files: false }`. `curateMany` and `curateOne` require an explicit `files` if the spec has `output`, no `mapping` and de-identification `'Off'`, so a summary spec can't write identifiable files by default.
 - `validate: false` replaces `skipValidation`. Passing any of the three skip flags is an error.
 
 You can also call `curateOne` directly and receive a promise with the mapped blob:

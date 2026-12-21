@@ -11,6 +11,8 @@ import {
   TOP_PIXEL_BYTE,
   TOP_PIXEL_LENGTH,
 } from '../testutils/iconImageFixture'
+import { sampleBatchCurationSpecification } from './config/sampleBatchCurationSpecification'
+import { sampleSummaryCurationSpecification } from './config/sampleSummaryCurationSpecification'
 import { extractColumnMappings } from './csvMapping'
 import {
   curateOne,
@@ -18,6 +20,7 @@ import {
   NESTED_ENCAPSULATED_PIXEL_DATA_ERROR,
   type TCurateOneArgs,
 } from './curateOne'
+import { defaultPs315Options } from './deidentifyPS315E'
 import { hash } from './hash'
 import type {
   TCurationSpecification,
@@ -83,16 +86,18 @@ describe('curateOne with none specification', () => {
 })
 
 describe('curateOne outputs', () => {
+  const missingFile: TFileInfo = {
+    kind: 'path',
+    fullPath: '/does/not/exist.dcm',
+    path: 'study',
+    name: 'exist.dcm',
+    size: 0,
+  }
+
   it('rejects a removed skip flag before reading the file', async () => {
     await expect(
       curateOne({
-        fileInfo: {
-          kind: 'path',
-          fullPath: '/does/not/exist.dcm',
-          path: 'study',
-          name: 'exist.dcm',
-          size: 0,
-        },
+        fileInfo: missingFile,
         outputTarget: {},
         mappingOptions: {
           curationSpec: 'none',
@@ -100,6 +105,43 @@ describe('curateOne outputs', () => {
         } as TMappingOptions,
       }),
     ).rejects.toThrow('skipWrite is not supported')
+  })
+
+  const offsetSpec = (): TCurationSpecification => ({
+    ...sampleBatchCurationSpecification(),
+    dicomPS315EOptions: {
+      ...defaultPs315Options,
+      retainLongitudinalTemporalInformationOptions: 'Offset',
+    },
+  })
+
+  it.each([
+    [
+      'a summary spec with no outputs.files',
+      sampleSummaryCurationSpecification,
+      undefined,
+      'must set outputs.files',
+    ],
+    [
+      'a summary spec with outputs.listing false',
+      sampleSummaryCurationSpecification,
+      { files: false, listing: false },
+      'needs outputs.listing',
+    ],
+    [
+      "an 'Offset' spec with no dateOffset",
+      offsetSpec,
+      undefined,
+      'dateOffset must be provided',
+    ],
+  ] as const)('rejects %s before reading the file', async (_, curationSpec, outputs, message) => {
+    await expect(
+      curateOne({
+        fileInfo: missingFile,
+        outputTarget: {},
+        mappingOptions: { curationSpec, outputs },
+      }),
+    ).rejects.toThrow(message)
   })
 })
 

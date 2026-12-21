@@ -1,4 +1,5 @@
 import * as dcmjs from 'dcmjs'
+import { assertRunOptions } from './assertRunOptions'
 import {
   cancellableReadableStreamIterable,
   LazyCompositeBlob,
@@ -161,12 +162,6 @@ function concatBuffers(buffers: ArrayBuffer[]): ArrayBuffer {
   return merged.buffer
 }
 
-function specHasFilter(mappingOptions: TMappingOptions): boolean {
-  if (mappingOptions.curationSpec === 'none') return false
-  const composed = composeSpecs(mappingOptions.curationSpec())
-  return !!(composed.preExclude ?? composed.postExclude)
-}
-
 export async function curateOne({
   fileInfo,
   outputTarget,
@@ -184,6 +179,11 @@ export async function curateOne({
   }
 > {
   assertOutputs(mappingOptions)
+  const composedSpec =
+    mappingOptions.curationSpec === 'none'
+      ? undefined
+      : composeSpecs(mappingOptions.curationSpec())
+  if (composedSpec) assertRunOptions(composedSpec, mappingOptions)
   const outputs = resolveOutputs(mappingOptions.outputs)
 
   const startTime = performance.now()
@@ -366,7 +366,7 @@ export async function curateOne({
     return retval
   }
 
-  const hasFilter = specHasFilter(mappingOptions)
+  const hasFilter = !!(composedSpec?.preExclude ?? composedSpec?.postExclude)
 
   if (canSkip && previousSourceFileInfo && !hasFilter) {
     return noMapResult()
