@@ -2,7 +2,9 @@ import {
   extractColumnMappings,
   extractCsvMappings,
   getCsvMapping,
+  MissingRowError,
   type Row,
+  type TColumnMappings,
   type TMappedValues,
 } from './csvMapping'
 
@@ -57,6 +59,33 @@ describe('extractCsvMappings', () => {
     expect(() =>
       getCsvMapping(columnMappings, mapping, 'oldToNew', 'unknownV'),
     ).toThrow(/^No row for oldToNew$/)
+  })
+})
+
+describe('getCsvMapping with keys every object has', () => {
+  const rows: Row[] = [
+    { old: '__proto__', new: 'fromProto' },
+    { old: 'oldV1', new: 'newV1' },
+  ]
+
+  it.each([
+    ['built', (columnMappings: TColumnMappings) => columnMappings],
+    // As the worker receives them.
+    [
+      'cloned',
+      (columnMappings: TColumnMappings) => structuredClone(columnMappings),
+    ],
+  ])('finds only the table rows in mappings %s', (_, copy) => {
+    const columnMappings = copy(extractColumnMappings(rows, mapping))
+
+    for (const value of ['constructor', 'toString', 'hasOwnProperty']) {
+      expect(() =>
+        getCsvMapping(columnMappings, mapping, 'oldToNew', value),
+      ).toThrow(MissingRowError)
+    }
+    expect(
+      getCsvMapping(columnMappings, mapping, 'oldToNew', '__proto__'),
+    ).toBe('fromProto')
   })
 })
 

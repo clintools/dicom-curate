@@ -55,11 +55,13 @@ export function extractColumnMappings(
   rows: Row[],
   mapping: TMappedValues,
 ): TColumnMappings {
-  const rowIndexByFieldValue: TColumnMappings['rowIndexByFieldValue'] = {}
+  // No prototype, so a row whose value is `__proto__` is indexed like any other.
+  const rowIndexByFieldValue: TColumnMappings['rowIndexByFieldValue'] =
+    Object.create(null)
 
   for (const key of Object.keys(mapping)) {
     const fn = mapping[key].lookup
-    rowIndexByFieldValue[key] = {}
+    rowIndexByFieldValue[key] = Object.create(null)
     rows.forEach((row, i) => {
       const v = fn(row)
       // It's a denormalized dataset, so we don't care if the index is overwritten
@@ -96,7 +98,10 @@ export function getCsvMapping(
   mappingKey: string,
   value: TFieldValue,
 ): TFieldValue {
-  const rowIdx = columnMappings.rowIndexByFieldValue[mappingKey][value]
+  const rowIndex = columnMappings.rowIndexByFieldValue[mappingKey]
+  // Own keys only: posted to a worker, the index regains its prototype, so
+  // `constructor` or `toString` would match an inherited property.
+  const rowIdx = Object.hasOwn(rowIndex, value) ? rowIndex[value] : undefined
 
   if (rowIdx == null) {
     throw new MissingRowError(mappingKey)
