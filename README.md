@@ -260,6 +260,14 @@ const options: OrganizeOptions = {
 }
 ```
 
+The index records the source file only. After changing the spec or the `table`, clear the index,
+or the entries of the files affected: otherwise unchanged sources are skipped and keep their earlier
+output.
+
+A file that is excluded, `unmapped`, or not written for an empty output path or a nested encapsulated
+Pixel Data has no `mtime` or `preMappedHash` in its `fileInfo`, so recording it in the index doesn't
+skip it on the next run.
+
 To process only some files of a `directory`, `path` or `s3` input, list them in `inputPaths`.
 Each entry is the `fileInfo.path` and `fileInfo.name` a full scan reports for the file, such as
 an entry of an earlier run's `mapResultsList`. The scan skips its traversal but applies the same

@@ -506,29 +506,25 @@ export async function curateOne({
       }
     }
 
+    // No mtime or hash for a file that isn't written: copied into fileInfoIndex,
+    // they would skip it as unchanged on the next run.
+    const unwrittenFileInfo = {
+      name: fileInfo.name,
+      size: fileInfo.size,
+      path: fileInfo.path,
+    }
+
     // File excluded by preExclude or postExclude — skip write and return immediately.
     if (clonedMapResults.excluded) {
       clonedMapResults.mappingRequired = false
-      clonedMapResults.fileInfo = {
-        name: fileInfo.name,
-        size: fileInfo.size,
-        path: fileInfo.path,
-        mtime,
-        preMappedHash,
-      }
+      clonedMapResults.fileInfo = unwrittenFileInfo
       clonedMapResults.curationTime = performance.now() - startTime
       return clonedMapResults
     }
 
-    // No mtime or hash in fileInfo: copied into fileInfoIndex, they would skip the
-    // file as unchanged once the table has its row.
     if (clonedMapResults.unmapped) {
       clonedMapResults.mappingRequired = true
-      clonedMapResults.fileInfo = {
-        name: fileInfo.name,
-        size: fileInfo.size,
-        path: fileInfo.path,
-      }
+      clonedMapResults.fileInfo = unwrittenFileInfo
       clonedMapResults.curationTime = performance.now() - startTime
       return clonedMapResults
     }
@@ -551,17 +547,7 @@ export async function curateOne({
         ...unwritten,
         errors: [...unwritten.errors, notWrittenError],
         mappingRequired: true,
-        fileInfo: {
-          name: fileInfo.name,
-          size: fileInfo.size,
-          path: fileInfo.path,
-          // Copied into fileInfoIndex, they would skip the file as unchanged once
-          // the spec gives it a path.
-          ...(notWrittenError !== EMPTY_OUTPUT_FILE_PATH_ERROR && {
-            mtime,
-            preMappedHash,
-          }),
-        },
+        fileInfo: unwrittenFileInfo,
         curationTime: performance.now() - startTime,
       }
     }
