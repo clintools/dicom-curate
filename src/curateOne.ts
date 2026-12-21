@@ -643,10 +643,13 @@ export async function curateOne({
       previousPostMappedHash !== undefined &&
       previousPostMappedHash === postMappedHash
     ) {
-      // The listing describes the source file, so an unchanged output keeps it:
-      // without it the file drops out of the summary table.
+      // These describe the source file, so an unchanged output keeps them:
+      // without the listing the file drops out of the summary table.
       return {
         ...noMapResult(clonedMapResults.outputFilePath, postMappedHash),
+        errors: clonedMapResults.errors,
+        anomalies: clonedMapResults.anomalies,
+        quarantine: clonedMapResults.quarantine,
         ...(clonedMapResults.listing && { listing: clonedMapResults.listing }),
       }
     }
