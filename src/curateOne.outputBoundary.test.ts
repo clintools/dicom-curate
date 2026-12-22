@@ -168,6 +168,7 @@ describe('curateOne output boundary', () => {
       additionalData: {
         collect: () => ({ lookups: { row: 'A' }, info: [], collect: [] }),
       },
+      errors: () => [['bad file', true]],
     })
 
     const fileInfo: TFileInfo = {
@@ -200,6 +201,10 @@ describe('curateOne output boundary', () => {
 
     expect(second.mappingRequired).toBe(false)
     expect(second.listing?.lookups).toEqual({ row: 'A' })
+    expect(first.errors).toEqual(['bad file'])
+    expect(second.errors).toEqual(first.errors)
+    expect(second.anomalies).toEqual(first.anomalies)
+    expect(second.quarantine).toEqual(first.quarantine)
     expect(statSync(outPath).mtimeMs).toBe(mtimeBefore)
   })
 
