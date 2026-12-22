@@ -700,6 +700,46 @@ describe('curateMany', () => {
     ])
   })
 
+  it('queues a scanned file with the transform it was routed to', async () => {
+    const scanWorker = makeMockScanWorker()
+    ;(
+      workerModule.createWorker as MockedFunction<
+        typeof workerModule.createWorker
+      >
+    ).mockResolvedValueOnce(scanWorker as unknown as Worker)
+
+    const promise = curateMany({
+      inputType: 'path',
+      inputDirectory: '/tmp/curate-many-test',
+      curationSpec: 'none',
+    } as any)
+
+    await flushTicks()
+    // Every DICOM-only run routes to the default, so the scan request names
+    // the DICOM transform and only messages for other transforms carry one.
+    expect(scanWorker.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'scan',
+        transforms: [{ kind: 'dicom', match: {} }],
+      }),
+    )
+    scanWorker.emitMessage({
+      response: 'file',
+      fileInfo: { path: 'root', name: 'notes.txt', size: 1, kind: 'path' },
+      transform: 'copy',
+    })
+    scanWorker.emitMessage({
+      response: 'file',
+      fileInfo: { path: 'root', name: 'a.dcm', size: 200, kind: 'path' },
+    })
+    emitDone()
+    await promise
+
+    const [routed, unrouted] = mappingWorkerPool.filesToProcess
+    expect(routed.transform).toBe('copy')
+    expect('transform' in unrouted).toBe(false)
+  })
+
   it('names a scan worker script that failed to load', async () => {
     const scanWorker = makeMockScanWorker()
     ;(
