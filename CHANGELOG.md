@@ -1,3 +1,11 @@
+## [0.48.2](https://github.com/clintools/dicom-curate/compare/v0.48.1...v0.48.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* apply curateMany's run checks in curateOne ([09b0b60](https://github.com/clintools/dicom-curate/commit/09b0b600d5f1479f0f9a569307851905c7983f72))
+* find only table rows when looking up a value ([bc903c3](https://github.com/clintools/dicom-curate/commit/bc903c36a2529c230e49fef2256352af43ca572c))
+
 ## [0.48.1](https://github.com/clintools/dicom-curate/compare/v0.48.0...v0.48.1) (2026-12-21)
 
 
