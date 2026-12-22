@@ -1,5 +1,9 @@
 import { curateOne } from './curateOne'
-import { createWorkerHandler } from './engine/workerHandler'
+import { DICOM_TRANSFORM } from './dicomTransform'
+import {
+  createWorkerHandler,
+  type TFileProcessor,
+} from './engine/workerHandler'
 import type {
   TApplyRequest,
   TWorkerEmit,
@@ -38,25 +42,31 @@ export type MappingResponse = TWorkerResponse<MapResults>
  */
 export type MappingEmit = TWorkerEmit<MapResults>
 
+/** The DICOM transform's processor: curates the file with curateOne. */
+const curateDicomFile: TFileProcessor<MappingRequest, MapResults> = (data) => {
+  const { serializedMappingOptions } = data
+  const mappingOptions = deserializeMappingOptions(serializedMappingOptions)
+
+  return ({ previousMappedFileInfo, uploader }) =>
+    curateOne({
+      fileInfo: data.fileInfo,
+      outputTarget: data.outputTarget ?? {},
+      hashMethod: data.hashMethod,
+      hashPartSize: data.hashPartSize,
+      mappingOptions,
+      previousSourceFileInfo: data.previousFileInfo,
+      previousMappedFileInfo,
+      uploader,
+    })
+}
+
 /**
- * Build the message handler for a mapping worker. All results are sent through
- * `emit`.
+ * Build the message handler for a mapping worker, with every built-in
+ * transform. All results are sent through `emit`.
  */
 export function createMappingHandler(emit: MappingEmit) {
-  return createWorkerHandler<MappingRequest, MapResults>(emit, (data) => {
-    const { serializedMappingOptions } = data
-    const mappingOptions = deserializeMappingOptions(serializedMappingOptions)
-
-    return ({ previousMappedFileInfo, uploader }) =>
-      curateOne({
-        fileInfo: data.fileInfo,
-        outputTarget: data.outputTarget ?? {},
-        hashMethod: data.hashMethod,
-        hashPartSize: data.hashPartSize,
-        mappingOptions,
-        previousSourceFileInfo: data.previousFileInfo,
-        previousMappedFileInfo,
-        uploader,
-      })
+  return createWorkerHandler<MappingRequest, MapResults>(emit, {
+    defaultKind: DICOM_TRANSFORM,
+    processors: new Map([[DICOM_TRANSFORM, curateDicomFile]]),
   })
 }

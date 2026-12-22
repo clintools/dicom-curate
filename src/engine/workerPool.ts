@@ -248,6 +248,8 @@ let currentSignal: AbortSignal | undefined
 // Exported so index.ts can push items and read the queue length.
 export let filesToProcess: {
   fileInfo: TFileInfo
+  /** The transform the file was routed to; absent for the default. */
+  transform?: string
   scanAnomalies: string[]
   previousFileInfo?: { size?: number; mtime?: string; preMappedHash?: string }
 }[] = []
@@ -530,7 +532,7 @@ export async function dispatchMappingJobs(): Promise<void> {
         }
       }
 
-      const { fileInfo, previousFileInfo } = filesToProcess.pop()!
+      const { fileInfo, transform, previousFileInfo } = filesToProcess.pop()!
       const mappingWorker = availableMappingWorkers.pop()!
 
       // Track which file this worker is processing so we can identify it
@@ -570,6 +572,7 @@ export async function dispatchMappingJobs(): Promise<void> {
         mappingWorker.postMessage({
           request: 'apply',
           fileInfo: inputFileInfo,
+          ...(transform !== undefined && { transform }),
           outputTarget: resolvedOutputTarget,
           previousFileInfo,
           hashMethod,

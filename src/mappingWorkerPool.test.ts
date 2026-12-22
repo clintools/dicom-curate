@@ -173,6 +173,35 @@ describe('dispatchMappingJobs', () => {
     await dispatchPromise
   })
 
+  it('names a queued file transform in its apply request, the default never', async () => {
+    configureMockMappingWorkers(['normal'])
+
+    const progressMessages: any[] = []
+    await pool.initializeMappingWorkers(
+      true,
+      undefined,
+      (msg: any) => progressMessages.push(msg),
+      1,
+    )
+    pool.setMappingWorkerOptions({ curationSpec: () => ({}) } as any)
+    pool.setDirectoryScanFinished(true)
+    pool.filesToProcess.push(
+      { ...queueFile('notes.txt'), transform: 'copy' },
+      queueFile('a.dcm'),
+    )
+
+    await pool.dispatchMappingJobs()
+    await waitFor(() => progressMessages.some((m) => m.response === 'done'))
+
+    const applies = getMockWorkersCreated()
+      .flatMap((w) => w.messagesReceived)
+      .filter((m) => m.request === 'apply')
+    // The queue is popped from the end.
+    expect(applies.map((m) => m.fileInfo.name)).toEqual(['a.dcm', 'notes.txt'])
+    expect('transform' in applies[0]).toBe(false)
+    expect(applies[1].transform).toBe('copy')
+  })
+
   it('keeps pumping when the consumer progress callback throws', async () => {
     configureMockMappingWorkers(['normal'])
 

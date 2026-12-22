@@ -5,6 +5,7 @@ import {
   type TS3CredentialResolver,
 } from './s3Credentials'
 import type { FileScanMsg, FileScanRequest } from './scanCore'
+import type { TTransformRoute } from './transform'
 import type {
   TCustomUploader,
   TFileInfo,
@@ -105,8 +106,12 @@ export type TRunPool = Pick<
 /** Scan filters a binding sets for its files. */
 export type TRunScanFilters = {
   excludedFiletypes?: string[]
-  noDicomSignatureCheck: boolean
   noDefaultExclusions: boolean
+  /**
+   * The transforms' routes, in order; the first is the default. Files from
+   * inputs that are not scanned ('files', 'http') go to the default.
+   */
+  transforms: TTransformRoute[]
 }
 
 /** What a run needs from the code that processes files. */
@@ -197,9 +202,10 @@ async function initializeFileListWorker(
 
       switch (event.data.response) {
         case 'file': {
-          const { fileInfo, previousFileInfo } = event.data
+          const { fileInfo, transform, previousFileInfo } = event.data
           pool.filesToProcess.push({
             fileInfo,
+            ...(transform !== undefined && { transform }),
             scanAnomalies: [], // Files sent to processing have no scan anomalies
             previousFileInfo,
           })
@@ -669,8 +675,8 @@ export async function runTransfer(
           })
           const {
             excludedFiletypes: specExcludedFiletypes,
-            noDicomSignatureCheck,
             noDefaultExclusions,
+            transforms,
           } = binding.scanFilters()
 
           // Convert glob patterns to regex source strings for the worker.
@@ -685,7 +691,7 @@ export async function runTransfer(
               directoryHandle: organizeOptions.inputDirectory,
               excludedFiletypes: specExcludedFiletypes,
               excludedPathRegexes,
-              noDicomSignatureCheck,
+              transforms,
               noDefaultExclusions,
               fileInfoIndex: organizeOptions.fileInfoIndex,
               inputPaths: organizeOptions.inputPaths,
@@ -700,7 +706,7 @@ export async function runTransfer(
               excludedPathRegexes,
               fileInfoIndex: organizeOptions.fileInfoIndex,
               inputPaths: organizeOptions.inputPaths,
-              noDicomSignatureCheck,
+              transforms,
               noDefaultExclusions,
             } satisfies FileScanRequest)
           } else {
@@ -711,7 +717,7 @@ export async function runTransfer(
               excludedPathRegexes,
               fileInfoIndex: organizeOptions.fileInfoIndex,
               inputPaths: organizeOptions.inputPaths,
-              noDicomSignatureCheck,
+              transforms,
               noDefaultExclusions,
             } satisfies FileScanRequest)
           }

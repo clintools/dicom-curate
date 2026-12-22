@@ -2,6 +2,7 @@ import { assertRunOptions } from './assertRunOptions'
 import { composeSpecs } from './composeSpecs'
 import { extractColumnMappings, type TColumnMappings } from './csvMapping'
 import { curateOne } from './curateOne'
+import { dicomRoutes } from './dicomTransform'
 import {
   runTransfer,
   type TRunProgressCallback,
@@ -101,17 +102,16 @@ async function collectMappingOptions(
 }
 
 /**
- * The scan filters a curation spec sets: its excluded filetypes, or for 'none'
- * no DICOM signature check and no default exclusions.
+ * The scan filters a curation spec sets: its excluded filetypes and the DICOM
+ * transform's route, or for 'none' no default exclusions and a route taking
+ * every file.
  */
 function specScanFilters(organizeOptions: OrganizeOptions): TRunScanFilters {
   let specExcludedFiletypes: string[] | undefined
-  let noDicomSignatureCheck = false
   let noDefaultExclusions = false
 
   if (organizeOptions.curationSpec === 'none') {
     // "none" spec means no curation at all, we just copy everything
-    noDicomSignatureCheck = true
     noDefaultExclusions = true
   } else {
     const curationSpec = composeSpecs(organizeOptions.curationSpec())
@@ -120,8 +120,8 @@ function specScanFilters(organizeOptions: OrganizeOptions): TRunScanFilters {
 
   return {
     excludedFiletypes: specExcludedFiletypes,
-    noDicomSignatureCheck,
     noDefaultExclusions,
+    transforms: dicomRoutes(organizeOptions.curationSpec),
   }
 }
 

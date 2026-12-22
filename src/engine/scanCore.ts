@@ -1,6 +1,7 @@
 import type { Dirent } from 'fs'
 import { delay } from './delay'
 import { loadS3Client } from './s3Client'
+import { routeFile, type TTransformRoute, transformField } from './transform'
 import type {
   TFileInfo,
   TFileInfoIndex,
@@ -160,6 +161,8 @@ export type FileScanMsg =
   | {
       response: 'file'
       fileInfo: TFileInfo
+      /** The transform the file was routed to; absent for the default. */
+      transform?: string
       previousFileInfo?: {
         size?: number
         mtime?: string
@@ -213,6 +216,9 @@ type CommonFileScanRequestFields = {
   inputPaths?: TInputPath[]
 
   noDefaultExclusions?: boolean
+  /** The transforms' routes, in order. See ScanFilters.routes. */
+  transforms?: TTransformRoute[]
+  /** Only used when `transforms` is absent. See ScanFilters. */
   noDicomSignatureCheck?: boolean
 }
 
@@ -258,8 +264,35 @@ export type PreviousFileIndex = Record<
 export type ScanFilters = {
   excludedFiletypes: string[]
   excludedPathRegexes: RegExp[]
+  /**
+   * The transforms' routes, in order: a file that passes the exclusions goes
+   * to the first route whose matcher takes it. When absent, a single default
+   * route takes DICOM files, or every file if `noDicomSignatureCheck` is set:
+   * the filters a scan request carried before transforms.
+   */
+  routes?: TTransformRoute[]
   noDicomSignatureCheck: boolean
   noDefaultExclusions: boolean
+}
+
+// The default route when a scan names no transforms. The same matcher as the
+// DICOM transform's, which the engine cannot import: (valid) DICOM files are at
+// least 132 bytes (128-byte preamble + 4-byte signature), with "DICM" at
+// offset 128.
+const LEGACY_DICOM_ROUTE: TTransformRoute = {
+  kind: 'default',
+  match: {
+    minSize: 132,
+    signature: { offset: 128, ascii: 'DICM', label: 'DICOM' },
+  },
+}
+const LEGACY_ANY_FILE_ROUTE: TTransformRoute = { kind: 'default', match: {} }
+
+function scanRoutes(filters: ScanFilters): readonly TTransformRoute[] {
+  if (filters.routes) return filters.routes
+  return filters.noDicomSignatureCheck
+    ? [LEGACY_ANY_FILE_ROUTE]
+    : [LEGACY_DICOM_ROUTE]
 }
 
 /** Per-scan context handed to the traversal functions. */
@@ -316,18 +349,18 @@ function allExcludedFiletypes(filters: ScanFilters): string[] {
  * Check if a file should be processed based on filtering rules
  * @param file - The file to check
  * @param fileAnomalies - Array to collect anomalies for this specific file e.g. excluded files
- * @returns Promise<boolean> - True if the file should be processed
+ * @returns Promise<number | undefined> - The index of the route the file goes to, or undefined if it is not processed
  */
 async function shouldProcessFile(
   file: File,
   fileAnomalies: string[],
   filePath: string,
   filters: ScanFilters,
-): Promise<boolean> {
+): Promise<number | undefined> {
   try {
     // Check if the file path matches any excluded path patterns (silent skip)
     if (filters.excludedPathRegexes.some((regex) => regex.test(filePath))) {
-      return false
+      return undefined
     }
 
     // Check if the file is in the list of excluded files
@@ -337,56 +370,56 @@ async function shouldProcessFile(
       )
     ) {
       fileAnomalies.push(`Skipped excluded file: ${file.name}`)
-      return false
+      return undefined
     }
 
-    if (filters.noDicomSignatureCheck) {
-      return true
-    }
-    // Only DICOM checks below this point
-
-    // Check filesize - (valid) DICOM files are at least 132 bytes (128-byte preamble + 4-byte signature)
-    if (file.size < 132) {
-      fileAnomalies.push(
-        `Skipped very small file: ${file.name} (${file.size} bytes)`,
-      )
-      return false
-    }
-
-    // Check for DICOM signature "DICM" at offset 128
-    const headerBytes = await file.slice(128, 132).arrayBuffer()
-    const headerView = new Uint8Array(headerBytes)
-    const dicomSignature = String.fromCharCode(
-      headerView[0],
-      headerView[1],
-      headerView[2],
-      headerView[3],
+    return await routeFile(
+      {
+        name: file.name,
+        size: file.size,
+        readAscii: async (offset, length) => {
+          const headerBytes = await file
+            .slice(offset, offset + length)
+            .arrayBuffer()
+          const headerView = new Uint8Array(headerBytes)
+          let ascii = ''
+          for (let i = 0; i < length; i++) {
+            ascii += String.fromCharCode(headerView[i])
+          }
+          return ascii
+        },
+      },
+      scanRoutes(filters),
+      fileAnomalies,
     )
-    if (dicomSignature === 'DICM') {
-      return true
-    }
-
-    // Don't parse file without DICOM signature
-    fileAnomalies.push(`Skipped file without DICOM signature: ${file.name}`)
-    return false
   } catch (error) {
     fileAnomalies.push(
       `Unable to determine file validity - processing anyway: ${file.name} - ${error}`,
     )
     // If vetting process fails, let the parser decide
-    return true
+    return 0
   }
 }
 
+/** Whether an S3 object is processed. See routeS3Item. */
 export async function shouldProcessFileItem(
   s3Item: any,
   fileAnomalies: string[],
   filters: ScanFilters,
 ): Promise<boolean> {
+  return (await routeS3Item(s3Item, fileAnomalies, filters)) !== undefined
+}
+
+/** The index of the route an S3 object goes to, or undefined if it is not processed. */
+async function routeS3Item(
+  s3Item: { Key: string; Size: number },
+  fileAnomalies: string[],
+  filters: ScanFilters,
+): Promise<number | undefined> {
   try {
     // Check if the file path matches any excluded path patterns (silent skip)
     if (filters.excludedPathRegexes.some((regex) => regex.test(s3Item.Key))) {
-      return false
+      return undefined
     }
 
     // Check if the file is in the list of excluded files
@@ -398,32 +431,22 @@ export async function shouldProcessFileItem(
       )
     ) {
       fileAnomalies.push(`Skipped excluded file: ${s3Item.Key}`)
-      return false
+      return undefined
     }
 
-    if (filters.noDicomSignatureCheck) {
-      return true
-    }
-    // Only DICOM checks below this point
-
-    // Check filesize - (valid) DICOM files are at least 132 bytes (128-byte preamble + 4-byte signature)
-    if (s3Item.Size < 132) {
-      fileAnomalies.push(
-        `Skipped very small file: ${s3Item.Key} (${s3Item.Size} bytes)`,
-      )
-      return false
-    }
-
-    // Note: We cannot check for DICOM signature without downloading the object,
-    // so we skip that check here and let the parser decide later.
-
-    return true
+    // Note: We cannot check for a signature without downloading the object,
+    // so no readAscii: signatures are skipped and the processor decides later.
+    return await routeFile(
+      { name: s3Item.Key, size: s3Item.Size },
+      scanRoutes(filters),
+      fileAnomalies,
+    )
   } catch (error) {
     fileAnomalies.push(
       `Unable to determine file validity - processing anyway: ${s3Item.Key} - ${error}`,
     )
     // If vetting process fails, let the parser decide
-    return true
+    return 0
   }
 }
 
@@ -438,11 +461,11 @@ async function shouldProcessFileNode(
   fileAnomalies: string[],
   relativePath: string,
   filters: ScanFilters,
-): Promise<boolean> {
+): Promise<number | undefined> {
   try {
     // Check if the file path matches any excluded path patterns (silent skip)
     if (filters.excludedPathRegexes.some((regex) => regex.test(relativePath))) {
-      return false
+      return undefined
     }
 
     // Check if the file is in the list of excluded files
@@ -452,45 +475,35 @@ async function shouldProcessFileNode(
       )
     ) {
       fileAnomalies.push(`Skipped excluded file: ${fileName}`)
-      return false
+      return undefined
     }
 
-    if (filters.noDicomSignatureCheck) {
-      return true
-    }
-    // Only DICOM checks below this point
-
-    // Check filesize - (valid) DICOM files are at least 132 bytes (128-byte preamble + 4-byte signature)
-    if (fileSize < 132) {
-      fileAnomalies.push(
-        `Skipped very small file: ${fileName} (${fileSize} bytes)`,
-      )
-      return false
-    }
-
-    // Check for DICOM signature "DICM" at offset 128 by reading only 4 bytes
-    const fs = await import('fs/promises')
-    const fh = await fs.open(filePath, 'r')
-    try {
-      const buffer = Buffer.alloc(4)
-      await fh.read(buffer, 0, 4, 128)
-      const dicomSignature = buffer.toString('ascii')
-      if (dicomSignature === 'DICM') {
-        return true
-      }
-    } finally {
-      await fh.close()
-    }
-
-    // Don't parse file without DICOM signature
-    fileAnomalies.push(`Skipped file without DICOM signature: ${fileName}`)
-    return false
+    return await routeFile(
+      {
+        name: fileName,
+        size: fileSize,
+        // Reads only the signature bytes
+        readAscii: async (offset, length) => {
+          const fs = await import('fs/promises')
+          const fh = await fs.open(filePath, 'r')
+          try {
+            const buffer = Buffer.alloc(length)
+            await fh.read(buffer, 0, length, offset)
+            return buffer.toString('ascii')
+          } finally {
+            await fh.close()
+          }
+        },
+      },
+      scanRoutes(filters),
+      fileAnomalies,
+    )
   } catch (error) {
     fileAnomalies.push(
       `Unable to determine file validity - processing anyway: ${fileName} - ${error}`,
     )
     // If vetting process fails, let the parser decide
-    return true
+    return 0
   }
 }
 
@@ -569,10 +582,12 @@ async function feedHandleFile(
     kind: 'handle',
     fileHandle,
   }
-  if (await shouldProcessFile(file, fileAnomalies, key, filters)) {
+  const route = await shouldProcessFile(file, fileAnomalies, key, filters)
+  if (route !== undefined) {
     emit({
       response: 'file',
       fileInfo,
+      ...transformField(scanRoutes(filters), route),
       previousFileInfo: prev,
     } satisfies FileScanMsg)
     return true
@@ -640,19 +655,19 @@ async function feedNodeFile(
   }
 
   const fileAnomalies: string[] = []
-  if (
-    await shouldProcessFileNode(
-      fullPath,
-      name,
-      stats.size,
-      fileAnomalies,
-      key,
-      filters,
-    )
-  ) {
+  const route = await shouldProcessFileNode(
+    fullPath,
+    name,
+    stats.size,
+    fileAnomalies,
+    key,
+    filters,
+  )
+  if (route !== undefined) {
     emit({
       response: 'file',
       fileInfo,
+      ...transformField(scanRoutes(filters), route),
       previousFileInfo: prev,
     } satisfies FileScanMsg)
     return true
@@ -689,11 +704,21 @@ async function feedS3Item(
     kind: 's3',
   }
   const previousFileInfo = previousIndex ? previousIndex[key] : undefined
-  if (await shouldProcessFileItem(item, fileAnomalies, filters)) {
+  const route = await routeS3Item(
+    { Key: key, Size: size },
+    fileAnomalies,
+    filters,
+  )
+  if (route !== undefined) {
     // Before the emit, so a paused scan holds the file back. A full listing
     // never yields mid-page, so there 'stop' takes effect from the next page.
     await controller.waitIfPaused()
-    emit({ response: 'file', fileInfo, previousFileInfo } satisfies FileScanMsg)
+    emit({
+      response: 'file',
+      fileInfo,
+      ...transformField(scanRoutes(filters), route),
+      previousFileInfo,
+    } satisfies FileScanMsg)
     return true
   }
   onRejected()
@@ -1477,6 +1502,7 @@ export function createScanHandler({ emit, close }: ScanHandlerBindings) {
           excludedPathRegexes: (eventData.excludedPathRegexes ?? []).map(
             (pattern: string) => new RegExp(pattern),
           ),
+          routes: eventData.transforms,
           noDicomSignatureCheck: eventData.noDicomSignatureCheck ?? false,
           noDefaultExclusions: eventData.noDefaultExclusions ?? false,
         }
