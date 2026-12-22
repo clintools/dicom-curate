@@ -907,6 +907,33 @@ describe('curateOne PixelData preservation', () => {
         expect(result.fileInfo?.parseError).toBeUndefined()
       })
 
+      it('fails the file again once its fileInfo is the previous one', async () => {
+        const bytes = encapsulatedIconFile()
+        const args = {
+          fileInfo: {
+            ...blobFileInfo(bytes),
+            // A File, so that curateOne has an mtime to compare.
+            blob: new File([bytes.buffer as ArrayBuffer], 'icon.dcm', {
+              lastModified: 1,
+            }),
+          },
+          outputTarget: {},
+          mappingOptions: { curationSpec: pixelSpec },
+        }
+
+        // A hash to compare makes curateOne compute this file's.
+        const first = await curateOne({
+          ...args,
+          previousSourceFileInfo: { preMappedHash: 'changed' },
+        })
+        const second = await curateOne({
+          ...args,
+          previousSourceFileInfo: first.fileInfo,
+        })
+
+        expect(second.errors).toEqual([NESTED_ENCAPSULATED_PIXEL_DATA_ERROR])
+      })
+
       it('writes the image when the PS3.15 Basic Profile removes the icon', async () => {
         const result = await curateOne({
           fileInfo: blobFileInfo(encapsulatedIconFile()),
@@ -1046,6 +1073,37 @@ describe('curateOne preExclude and postExclude', () => {
     expect(result.fileInfo).toBeDefined()
     expect(result.fileInfo!.name).toBe('test.dcm')
     expect(result.fileInfo!.size).toBe(buffer.byteLength)
+  })
+
+  it('processes an excluded file once its preExclude is removed', async () => {
+    const buffer = buildDicomBuffer()
+    const fileInfo: TFileInfo = {
+      kind: 'blob',
+      // A File, so that curateOne has an mtime to compare.
+      blob: new File([buffer], 'test.dcm', { lastModified: 1 }),
+      path: inputPath,
+      name: 'test.dcm',
+      size: buffer.byteLength,
+    }
+
+    // A hash to compare makes curateOne compute this file's.
+    const first = await curateOne({
+      fileInfo,
+      outputTarget: {},
+      mappingOptions: { curationSpec: makeSpec({ preExclude: () => true }) },
+      previousSourceFileInfo: { preMappedHash: 'changed' },
+    })
+    const second = await curateOne({
+      fileInfo,
+      outputTarget: {},
+      mappingOptions: { curationSpec: makeSpec() },
+      previousSourceFileInfo: first.fileInfo,
+    })
+
+    expect(first.excluded).toBe('pre')
+    expect(second.excluded).toBeUndefined()
+    expect(second.mappingRequired).toBe(true)
+    expect(second.mappedBlob).toBeDefined()
   })
 
   it('returns excluded: post and skips write when postExclude returns true', async () => {
