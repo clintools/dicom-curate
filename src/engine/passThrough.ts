@@ -93,6 +93,8 @@ export type TPassthroughResults = {
   errors: string[]
   /** As for a DICOM result. */
   workerLost?: true
+  /** As for a DICOM result: a scan error of a `'none'` run. */
+  scanTarget?: 'directory'
   uploadErrors?: string[]
   mappedBlob?: Blob
   outputUpload?: { url: string; status: number; etag?: string }

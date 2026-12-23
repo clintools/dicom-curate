@@ -4,7 +4,13 @@
  * `curationSpec: 'none'` copies every file in the pass-through shape. Covers
  * the non-DICOM, corrupt and partial files of #81.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import {
   integrationOptions,
@@ -197,6 +203,43 @@ describe('pass-through', () => {
       expect(r.outputFilePath).toBe(`${r.fileInfo?.path}/${r.fileInfo?.name}`)
     }
   })
+
+  // Root reads a mode-0000 directory regardless.
+  it.skipIf(process.getuid?.() === 0)(
+    "reports what a 'none' run cannot read in the pass-through shape",
+    async () => {
+      const { inputDir, outputDir } = workspace()
+      await writeMixedInput(inputDir)
+      // A file read by its worker, and a directory the scan cannot list.
+      const lockedFile = join(inputDir, SUBJECT, 'locked.bin')
+      writeFileSync(lockedFile, 'secret')
+      chmodSync(lockedFile, 0o000)
+      const lockedDir = join(inputDir, 'study', 'locked')
+      mkdirSync(lockedDir)
+      writeFileSync(join(lockedDir, 'inner.bin'), 'secret')
+      chmodSync(lockedDir, 0o000)
+      try {
+        const { result } = await runCapturingProgress(
+          integrationOptions(inputDir, outputDir, 'none'),
+        )
+        const failed = result.mapResultsList.filter((r) => r.errors.length)
+        expect(failed).toHaveLength(2)
+        for (const r of result.mapResultsList) {
+          expect(r.transform).toBe('passthrough')
+          for (const field of ['sourceInstanceUID', 'mappings', 'quarantine']) {
+            expect(r).not.toHaveProperty(field)
+          }
+        }
+        const scanError = failed.find((r) => r.scanTarget === 'directory')
+        // As a DICOM scan error: no output path in the server-bound log.
+        expect(scanError).toBeDefined()
+        expect(scanError).not.toHaveProperty('outputFilePath')
+      } finally {
+        chmodSync(lockedFile, 0o644)
+        chmodSync(lockedDir, 0o755)
+      }
+    },
+  )
 
   it('fails a file whose target path rule throws, and continues', async () => {
     const { inputDir, outputDir } = workspace()

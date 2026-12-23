@@ -134,26 +134,43 @@ bindWorkerPool({
     // `fileInfo` for the private (input) log, and a path-less trace is
     // rendered in the server-bound log by the consumer.
     scanError: ({ fileInfo, anomalies, errors, scanTarget }) =>
-      ({
-        // phiSafeToken rather than the sanitised name: this result reaches
-        // the server-bound log, so the UID must not encode the filename.
-        sourceInstanceUID: `scan_${phiSafeToken(`${fileInfo.path}/${fileInfo.name}`)}`,
-        // Intentionally no outputFilePath: an unread file has no
-        // de-identified output path, and we must not place the raw input
-        // path in the server-bound channel.
-        mappings: {},
-        anomalies: anomalies ?? [],
-        errors,
-        quarantine: {},
-        fileInfo,
-        scanTarget,
-      }) satisfies TDicomMapResults,
+      // A 'none' run's every result is pass-through. No outputFilePath either.
+      isPassthrough(undefined)
+        ? ({
+            transform: PASSTHROUGH_TRANSFORM,
+            anomalies: anomalies ?? [],
+            errors,
+            fileInfo,
+            ...(scanTarget && { scanTarget }),
+          } satisfies TPassthroughResults)
+        : ({
+            // phiSafeToken rather than the sanitised name: this result reaches
+            // the server-bound log, so the UID must not encode the filename.
+            sourceInstanceUID: `scan_${phiSafeToken(`${fileInfo.path}/${fileInfo.name}`)}`,
+            // Intentionally no outputFilePath: an unread file has no
+            // de-identified output path, and we must not place the raw input
+            // path in the server-bound channel.
+            mappings: {},
+            anomalies: anomalies ?? [],
+            errors,
+            quarantine: {},
+            fileInfo,
+            scanTarget,
+          } satisfies TDicomMapResults),
 
     // Benign anomalies (non-DICOM, too-small, excluded filetypes) are noise
     // during the first pass (form generation), so only emitted on the write
     // pass (outputs.write), and they carry the input path in `outputFilePath`.
     scanAnomaly: ({ fileInfo, anomalies }) => {
       if (!resolveOutputs(mappingOptions.outputs).write) return undefined
+      if (isPassthrough(undefined)) {
+        return {
+          transform: PASSTHROUGH_TRANSFORM,
+          outputFilePath: `${fileInfo.path}/${fileInfo.name}`,
+          anomalies,
+          errors: [],
+        } satisfies TPassthroughResults
+      }
       return {
         sourceInstanceUID: `scan_${fileInfo.name.replace(/[^a-zA-Z0-9]/g, '_')}`,
         outputFilePath: `${fileInfo.path}/${fileInfo.name}`, // Use the actual file path
