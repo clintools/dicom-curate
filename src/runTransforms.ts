@@ -5,6 +5,7 @@ import {
   PASSTHROUGH_TRANSFORM,
   type TSerializedTargetPathRule,
   type TTargetPathRule,
+  targetPathFunction,
 } from './engine/passThrough'
 import {
   type TMatcher,
@@ -118,7 +119,17 @@ export function serializeTargetPathRule(
 ): TSerializedTargetPathRule {
   if (typeof rule === 'function') {
     assertNoClosure(rule)
-    return { factorySource: rule.toString() }
+    const serialized = { factorySource: rule.toString() }
+    // Built once here too, so a factory that throws or returns no function
+    // fails the run up front rather than every file in the workers.
+    try {
+      targetPathFunction(serialized)
+    } catch (error) {
+      throw new Error(
+        `targetPath's factory must return the target path function: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return serialized
   }
   if (typeof rule?.template === 'string') {
     return { template: rule.template }

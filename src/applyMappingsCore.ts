@@ -78,7 +78,17 @@ const passThroughRequest: TFileProcessor<MappingRequest, MapResults> = (
   data,
 ) => {
   const id = data.transform ?? defaultTransform(data)
-  const targetPath = targetPathFunction(data.targetPaths?.[id])
+  // A factory that throws or returns no function fails each file with
+  // TARGET_PATH_RULE_ERROR, rather than this outer call, which would take
+  // the worker down.
+  let targetPath: ReturnType<typeof targetPathFunction>
+  try {
+    targetPath = targetPathFunction(data.targetPaths?.[id])
+  } catch (error) {
+    targetPath = () => {
+      throw error
+    }
+  }
   const { write } = resolveOutputs(data.serializedMappingOptions.outputs)
 
   return ({ previousMappedFileInfo, uploader }) =>

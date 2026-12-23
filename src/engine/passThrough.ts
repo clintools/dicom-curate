@@ -46,9 +46,13 @@ export const DEFAULT_TARGET_PATH_TEMPLATE = '{path}/{name}'
 export const TARGET_PATH_RULE_ERROR =
   'The target path rule threw or gave no path inside the output: file not written'
 
-/** Upload error for a file whose output directory could not be created. */
+/**
+ * Upload error for a file whose output directory could not be created, or
+ * whose output path would leave it (see writeOutput). Fixed text, as for
+ * TARGET_PATH_RULE_ERROR.
+ */
 export const OUTPUT_DIRECTORY_ERROR =
-  'Could not create the output directory: file not written'
+  'Could not create the output directory, or the output path leaves it: file not written'
 
 /**
  * The input path of a file as a target path rule sees it. A scanned file keeps
@@ -71,7 +75,11 @@ export function targetPathInput(fileInfo: TFileInfo): TTargetPathInput {
   }
 }
 
-function urlPath(url: string): string {
+/**
+ * The decoded path of a URL, without its scheme, host, query or fragment: what
+ * transform globs and target path rules see of an HTTP input.
+ */
+export function urlPath(url: string): string {
   let pathname: string
   try {
     pathname = new URL(url).pathname

@@ -210,6 +210,21 @@ describe('runTransforms', () => {
     ).toThrow('non-empty globs')
   })
 
+  it('rejects a target path factory that returns no function', () => {
+    expect(() =>
+      runTransforms({
+        curationSpec: 'none',
+        transforms: [
+          {
+            kind: 'passthrough',
+            // @ts-expect-error: a factory returning the path, not the rule
+            targetPath: () => 'out/fixed',
+          },
+        ],
+      }),
+    ).toThrow("targetPath's factory must return the target path function")
+  })
+
   it('rejects a target path rule that closes over a variable', () => {
     const prefix = 'out'
     expect(() =>

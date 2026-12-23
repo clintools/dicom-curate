@@ -465,7 +465,7 @@ export function sampleBatchCurationSpecification(): TCurationSpecification {
 - `{ kind: 'dicom' }` curates the file with `curationSpec`. It takes files with a DICOM signature.
 - `{ kind: 'passthrough' }` copies the file unchanged. By default it takes every file and keeps the file's input path.
 
-Either kind can take `match: { globs }`, matched like `excludedPathGlobs`. A path match is checked before any bytes are read. `unmatchedFiles` says what happens to a file no transform takes. `'anomaly'`, the default, reports it as a scan anomaly. `'passthrough'` copies it to its input path.
+Either kind can take `match: { globs }`, matched like `excludedPathGlobs`; for an HTTP input, against the URL's decoded path, without its host or query. A path match is checked before any bytes are read. `unmatchedFiles` says what happens to a file no transform takes. `'anomaly'`, the default, reports it as a scan anomaly. `'passthrough'` copies it to its input path.
 
 ```ts
 const options: OrganizeOptions = {
@@ -486,7 +486,7 @@ const options: OrganizeOptions = {
 }
 ```
 
-`targetPath` gives a pass-through file's output path, relative to the output root. It is either a `{ template }` with `{path}` and `{name}` placeholders, or a function returning the rule. Without it, a file keeps its input path, so for a de-identified run, give pass-through a `targetPath` that leaves out identifying path segments. `{path}` is the file's directory and `{name}` its file name; for S3 they come from the object key, and for HTTP from the URL's path. If a rule throws, or gives an empty path or one that would leave the output root (a `.` or `..` segment, or a trailing `/`; a directory output also checks the path it resolves to, so on Windows a drive or backslash cannot leave it), that file fails and the run continues. A leading `/` is dropped, so the path stays under the output root.
+`targetPath` gives a pass-through file's output path, relative to the output root. It is either a `{ template }` with `{path}` and `{name}` placeholders, or a function returning the rule. Without it, a file keeps its input path, so for a de-identified run, give pass-through a `targetPath` that leaves out identifying path segments. `{path}` is the file's directory and `{name}` its file name; for S3 they come from the object key, and for HTTP from the URL's path. A factory that throws or returns no function fails the run before it starts. If a rule throws, or gives an empty path or one that would leave the output root (a `.` or `..` segment, or a trailing `/`; a directory output also checks the path it resolves to, so on Windows a drive or backslash cannot leave it), that file fails and the run continues. A leading `/` is dropped, so the path stays under the output root.
 
 Pass-through files share the DICOM files' scan, workers, resume through `fileInfoIndex`, hashing, outputs and progress messages. A pass-through result has `transform: 'passthrough'`, and none of `sourceInstanceUID`, `mappings` or `quarantine`. DICOM results have no `transform`. Narrow on it before reading DICOM fields:
 
