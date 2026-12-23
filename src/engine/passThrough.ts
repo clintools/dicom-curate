@@ -144,6 +144,10 @@ export function targetPathFunction(
   return fn
 }
 
+function isNode(): boolean {
+  return typeof process !== 'undefined' && !!process.versions?.node
+}
+
 /** A pass-through file's result. It has no DICOM fields. */
 export type TPassthroughResults = {
   transform: typeof PASSTHROUGH_TRANSFORM
@@ -211,8 +215,13 @@ export async function passThroughFile({
   const startTime = performance.now()
   const { name, size, path } = fileInfo
 
-  // Streamed: a pass-through file is never resident whole.
-  const { file, mtime } = await readInputFile(fileInfo, { stream: true })
+  // Streamed, so a pass-through file is never resident whole, except to an
+  // HTTP output in a browser. Its fetch sends a Blob's own bytes, not its
+  // stream(), so a lazy Blob would upload empty; and a browser can rarely
+  // stream a request body (not over HTTP/1.1).
+  const { file, mtime } = await readInputFile(fileInfo, {
+    stream: !(outputTarget?.http && !isNode()),
+  })
 
   const unchangedSource = await checkUnchangedSource({
     file,
