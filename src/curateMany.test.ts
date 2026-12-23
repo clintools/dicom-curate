@@ -339,7 +339,8 @@ describe('curateMany', () => {
       curationSpec: 'none',
     } as any)
 
-    await flushAsyncSetup()
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
 
     emitDone({
       fileCount: 2,
@@ -369,7 +370,8 @@ describe('curateMany', () => {
       curationSpec: 'none',
     } as any)
 
-    await flushAsyncSetup()
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
 
     emitDone({ fileCount: 2 })
 
@@ -391,7 +393,8 @@ describe('curateMany', () => {
       transforms: [{ kind: 'passthrough', match: { globs: ['*.txt'] } }],
     } as any)
 
-    await flushAsyncSetup()
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
     emitDone({ fileCount: 1 })
     await promise
 
@@ -403,6 +406,93 @@ describe('curateMany', () => {
         anomalies: ['Skipped file matching no transform: scan.dcm'],
       }),
     ])
+  })
+
+  it('names the only transform of a files input when it is not the default', async () => {
+    const promise = curateMany({
+      inputType: 'files',
+      inputFiles: [new File(['a'], 'notes.txt')],
+      curationSpec: () => ({}),
+      transforms: [{ kind: 'passthrough' }],
+    } as any)
+
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
+    emitDone({ fileCount: 1 })
+    await promise
+
+    expect(mappingWorkerPool.filesToProcess).toEqual([
+      expect.objectContaining({ transform: 'passthrough' }),
+    ])
+  })
+
+  it('routes an http input by its URL path, and names no URL in its anomaly', async () => {
+    const promise = curateMany({
+      inputType: 'http',
+      inputUrls: [
+        'https://h.example/v/clip.mp4?X-Amz-Signature=secret1',
+        'https://h.example/v/notes.txt?X-Amz-Signature=secret2',
+      ],
+      curationSpec: 'none',
+      transforms: [{ kind: 'passthrough', match: { globs: ['**/*.mp4'] } }],
+    } as any)
+
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
+    emitDone({ fileCount: 1 })
+    await promise
+
+    expect(
+      mappingWorkerPool.filesToProcess.map(({ fileInfo }) => fileInfo.name),
+    ).toEqual(['https://h.example/v/clip.mp4?X-Amz-Signature=secret1'])
+    expect(mappingWorkerPool.scanAnomalies).toHaveLength(1)
+    const [finding] = mappingWorkerPool.scanAnomalies
+    expect(finding.anomalies).toEqual([
+      'Skipped file matching no transform: v/notes.txt',
+    ])
+    expect([finding.fileInfo.path, finding.fileInfo.name]).toEqual([
+      'v',
+      'notes.txt',
+    ])
+  })
+
+  it('queues nothing more once the run is aborted mid-routing', async () => {
+    const controller = new AbortController()
+    let reads = 0
+    const slowFile = (name: string) => {
+      const file = new File(['x'.repeat(200)], name)
+      vi.spyOn(file, 'slice').mockImplementation(
+        () =>
+          ({
+            arrayBuffer: async () => {
+              reads++
+              await new Promise((resolve) => setTimeout(resolve, 5))
+              return new ArrayBuffer(4)
+            },
+          }) as unknown as Blob,
+      )
+      return file
+    }
+    const promise = curateMany({
+      inputType: 'files',
+      inputFiles: Array.from({ length: 50 }, (_, i) => slowFile(`${i}.dcm`)),
+      curationSpec: () => ({}),
+      unmatchedFiles: 'passthrough',
+      signal: controller.signal,
+    } as any)
+    promise.catch(() => {})
+
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(0))
+    controller.abort()
+    await expect(promise).rejects.toThrow()
+    const queuedAtAbort = mappingWorkerPool.filesToProcess.length
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(mappingWorkerPool.filesToProcess.length).toBe(queuedAtAbort)
+    expect(reads).toBeLessThan(50)
+    expect(mappingWorkerPool.setDirectoryScanFinished).not.toHaveBeenCalledWith(
+      true,
+    )
   })
 
   it('queues a files-input file whose bytes cannot be read, rather than failing the run', async () => {
@@ -423,7 +513,8 @@ describe('curateMany', () => {
       ],
     } as any)
 
-    await flushAsyncSetup()
+    // Queueing awaits each file; done cannot come before it ends.
+    await flushTicks()
     emitDone({ fileCount: 2 })
     await expect(promise).resolves.toMatchObject({ response: 'done' })
 

@@ -1,5 +1,6 @@
 import picomatch from 'picomatch'
 import { describeWorkerError } from './describeWorkerError'
+import { urlPath } from './passThrough'
 import {
   createS3CredentialResolver,
   type TS3CredentialResolver,
@@ -310,6 +311,9 @@ async function queueUnscannedFile(
   fileInfo: TFileInfo,
   file: TRoutedFile,
   { transforms, defaultTransform }: TRunScanFilters,
+  isRunOver: () => boolean,
+  /** The file as its scan anomaly names it. Defaults to `fileInfo`. */
+  anomalyFileInfo: TFileInfo = fileInfo,
 ): Promise<void> {
   if (transforms.length <= 1) {
     if (
@@ -317,18 +321,28 @@ async function queueUnscannedFile(
       !matchesPath(file.path ?? file.name, transforms[0].match)
     ) {
       pool.scanAnomalies.push({
-        fileInfo,
+        fileInfo: anomalyFileInfo,
         anomalies: [`Skipped file matching no transform: ${file.name}`],
       })
       return
     }
-    pool.filesToProcess.push({ fileInfo, scanAnomalies: [] })
+    pool.filesToProcess.push({
+      fileInfo,
+      ...(transforms.length === 1 &&
+        transformField(
+          transforms[0],
+          defaultTransform ?? routeId(transforms[0]),
+        )),
+      scanAnomalies: [],
+    })
     return
   }
   const anomalies: string[] = []
   const route = await routeFile(file, transforms, anomalies)
+  // The run may have ended during the read, and the queues been reassigned.
+  if (isRunOver()) return
   if (route === undefined) {
-    pool.scanAnomalies.push({ fileInfo, anomalies })
+    pool.scanAnomalies.push({ fileInfo: anomalyFileInfo, anomalies })
     return
   }
   pool.filesToProcess.push({
@@ -341,13 +355,20 @@ async function queueUnscannedFile(
   })
 }
 
+/**
+ * Queue every file of a 'files' input. Stops, queueing nothing more, once
+ * `isRunOver`: routing awaits each file's bytes, and the pool's queues are
+ * reassigned for the next run.
+ */
 async function queueFilesForMapping(
   pool: TRunPool,
   organizeOptions: Extract<TRunOptions, { inputType: 'files' }>,
   scanFilters: TRunScanFilters,
+  isRunOver: () => boolean,
 ) {
   const { dispatchMappingJobs, setDirectoryScanFinished } = pool
   for (const inputFile of organizeOptions.inputFiles) {
+    if (isRunOver()) return
     const fileInfo: TFileInfo = {
       path: '',
       name: inputFile.name,
@@ -369,8 +390,10 @@ async function queueFilesForMapping(
           ),
       },
       scanFilters,
+      isRunOver,
     )
   }
+  if (isRunOver()) return
   // No scan runs for this input type, so nothing else would ever satisfy the
   // termination condition and curateMany would never settle. Set before
   // dispatching so settling never depends on a dispatch call elsewhere.
@@ -379,13 +402,16 @@ async function queueFilesForMapping(
   dispatchMappingJobs()
 }
 
+/** Queue every URL of an 'http' input. See queueFilesForMapping. */
 async function queueUrlsForMapping(
   pool: TRunPool,
   organizeOptions: Extract<TRunOptions, { inputType: 'http' }>,
   scanFilters: TRunScanFilters,
+  isRunOver: () => boolean,
 ) {
   const { dispatchMappingJobs, setDirectoryScanFinished } = pool
   for (const inputUrl of organizeOptions.inputUrls) {
+    if (isRunOver()) return
     const fileInfo: TFileInfo = {
       kind: 'http',
       url: inputUrl,
@@ -394,14 +420,25 @@ async function queueUrlsForMapping(
       name: inputUrl,
       path: inputUrl,
     }
-    // Neither size nor bytes are known without a request: routed by URL.
+    // Neither size nor bytes are known without a request: routed by the
+    // URL's path. Its anomaly names that path, not the URL, whose query may
+    // hold credentials and which reaches the server-bound log.
+    const routedPath = urlPath(inputUrl).replace(/^\/+/, '')
+    const slash = routedPath.lastIndexOf('/')
     await queueUnscannedFile(
       pool,
       fileInfo,
-      { name: inputUrl, path: inputUrl, size: Number.NaN },
+      { name: routedPath, path: routedPath, size: Number.NaN },
       scanFilters,
+      isRunOver,
+      {
+        ...fileInfo,
+        path: slash === -1 ? '' : routedPath.slice(0, slash),
+        name: routedPath.slice(slash + 1),
+      },
     )
   }
+  if (isRunOver()) return
 
   // No scan runs for this input type either; set before dispatching for the
   // same reason as queueFilesForMapping above.
@@ -806,12 +843,14 @@ export async function runTransfer(
             pool,
             organizeOptions,
             binding.scanFilters(),
+            () => settled,
           )
         } else if (organizeOptions.inputType === 'http') {
           await queueUrlsForMapping(
             pool,
             organizeOptions,
             binding.scanFilters(),
+            () => settled,
           )
         } else {
           console.error('`inputType` does not match any supported type')
