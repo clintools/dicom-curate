@@ -2,7 +2,7 @@
  * HTTP header resolution helpers for dynamic header providers.
  *
  * Extracted from index.ts to avoid circular dependencies between
- * index.ts and mappingWorkerPool.ts.
+ * index.ts and workerPool.ts.
  */
 
 import type { TFileInfo, TOutputTarget } from './types'

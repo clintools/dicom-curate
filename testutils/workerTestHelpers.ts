@@ -1,7 +1,7 @@
 import type { MappingRequest } from '../src/applyMappingsWorker'
+import { createWorker } from '../src/engine/worker'
 import type { FileScanMsg } from '../src/scanDirectoryWorker'
 import type { TMapResults } from '../src/types'
-import { createWorker } from '../src/worker'
 
 export type FileScanFileMsg = Extract<FileScanMsg, { response: 'file' }>
 export type FileScanAnomalyMsg = Extract<

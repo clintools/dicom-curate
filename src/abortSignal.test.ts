@@ -142,7 +142,7 @@ let useSlowScanWorker = false
 let slowScanDelay = 50
 let scanWorkerInstance: MockScanWorker | SlowScanWorker | undefined
 
-vi.doMock('./worker', () => ({
+vi.doMock('./engine/worker', () => ({
   createWorker: async (scriptPath: string | URL, _options?: any) => {
     const urlStr = scriptPath.toString()
 

@@ -3,7 +3,12 @@ import { assertRunOptions } from './assertRunOptions'
 import { composeSpecs } from './composeSpecs'
 import { extractColumnMappings, type TColumnMappings } from './csvMapping'
 import { curateOne } from './curateOne'
-import { describeWorkerError } from './describeWorkerError'
+import { describeWorkerError } from './engine/describeWorkerError'
+import {
+  createS3CredentialResolver,
+  type TS3CredentialResolver,
+} from './engine/s3Credentials'
+import { createWorker } from './engine/worker'
 import {
   dispatchMappingJobs,
   filesToProcess,
@@ -31,14 +36,8 @@ import {
   terminateAllWorkers,
 } from './mappingWorkerPool'
 import { assertOutputs } from './outputs'
-import {
-  createS3CredentialResolver,
-  type TS3CredentialResolver,
-} from './s3Credentials'
-
 import type { FileScanMsg, FileScanRequest } from './scanDirectoryWorker'
 import type { OrganizeOptions, TFileInfo, TProgressMessageDone } from './types'
-import { createWorker } from './worker'
 
 export type { SpecPart } from './composeSpecs'
 export { composeSpecs } from './composeSpecs'
@@ -46,7 +45,7 @@ export { specVersion } from './config/specVersion'
 export type { Row } from './csvMapping'
 export { csvTextToRows } from './csvMapping'
 export { TCurateOneArgs } from './curateOne'
-export { hash, hashStream } from './hash'
+export { hash, hashStream } from './engine/hash'
 export type { ProgressCallback } from './mappingWorkerPool'
 export type {
   OrganizeOptions,

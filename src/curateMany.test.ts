@@ -36,7 +36,7 @@ describe('curateMany', () => {
   let curateMany: typeof import('./index').curateMany
   let mappingWorkerPool: typeof import('./mappingWorkerPool')
   let composeSpecsModule: typeof import('./composeSpecs')
-  let workerModule: typeof import('./worker')
+  let workerModule: typeof import('./engine/worker')
 
   let capturedProgressCallback: ((msg: any) => void) | undefined
 
@@ -100,13 +100,13 @@ describe('curateMany', () => {
       })),
     }))
 
-    vi.doMock('./worker', () => ({
+    vi.doMock('./engine/worker', () => ({
       createWorker: vi.fn(),
     }))
 
     mappingWorkerPool = await import('./mappingWorkerPool')
     composeSpecsModule = await import('./composeSpecs')
-    workerModule = await import('./worker')
+    workerModule = await import('./engine/worker')
     ;({ curateMany } = await import('./index'))
   })
 

@@ -1,12 +1,15 @@
-import { createScanHandler, type FileScanMsg } from './scanCore'
-import { fixupNodeWorkerEnvironment } from './worker'
+import { createScanHandler, type FileScanMsg } from './engine/scanCore'
+import { fixupNodeWorkerEnvironment } from './engine/worker'
 
-// Re-exported so existing importers keep their paths; defined in scanCore.ts.
-export type { FileScanMsg, FileScanRequest } from './scanCore'
-export { isS3KeyExcludedByName } from './scanCore'
+// Re-exported so existing importers keep their paths; defined in
+// engine/scanCore.ts.
+export type { FileScanMsg, FileScanRequest } from './engine/scanCore'
+export { isS3KeyExcludedByName } from './engine/scanCore'
 
-// Thread wiring only: scanning logic and message dispatch live in scanCore.ts
-// so they can be unit-tested in-process.
+// Thread wiring only: scanning logic and message dispatch live in
+// engine/scanCore.ts so they can be unit-tested in-process. The entry point
+// stays here so it builds to dist/esm/scanDirectoryWorker.js, where index.ts,
+// the UMD build and bundlers that copy the workers look for it.
 
 function emit(msg: FileScanMsg): void {
   globalThis.postMessage(msg)
@@ -36,7 +39,7 @@ fixupNodeWorkerEnvironment()
     } catch {
       // Under Node the rejection happens before fixupNodeWorkerEnvironment()
       // installs globalThis.postMessage, so emit() itself throws. Go direct,
-      // matching the { data } wrapping the fixup applies (see worker.ts). If
+      // matching the { data } wrapping the fixup applies (see engine/worker.ts). If
       // worker_threads was itself the failure, the log above is the last word.
       void import('worker_threads')
         .then(({ parentPort }) => parentPort?.postMessage({ data: msg }))

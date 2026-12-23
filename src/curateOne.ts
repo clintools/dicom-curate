@@ -1,20 +1,18 @@
 import * as dcmjs from 'dcmjs'
 import { assertRunOptions } from './assertRunOptions'
+import { composeSpecs } from './composeSpecs'
+import curateDict from './curateDict'
+import { describeParseError } from './describeParseError'
 import {
   cancellableReadableStreamIterable,
   LazyCompositeBlob,
-  LazyFileBlob,
   readableStreamToAsyncIterable,
-} from './blobUtil'
-import { composeSpecs } from './composeSpecs'
-import createNestedDirectories from './createNestedDirectories'
-import curateDict from './curateDict'
-import { describeParseError } from './describeParseError'
-import { fetchWithRetry } from './fetchWithRetry'
-import { hash, hashStream, phiSafeToken } from './hash'
-import { loadLibStorage } from './libStorage'
+} from './engine/blobUtil'
+import { hashStream, phiSafeToken } from './engine/hash'
+import { readInputFile } from './engine/readInput'
+import { checkUnchangedSource, hashSourceFile } from './engine/unchanged'
+import { writeOutput } from './engine/writeOutput'
 import { assertOutputs, resolveOutputs } from './outputs'
-import { loadS3Client } from './s3Client'
 import type {
   TFileInfo,
   THashMethod,
@@ -187,156 +185,24 @@ export async function curateOne({
   const outputs = resolveOutputs(mappingOptions.outputs)
 
   const startTime = performance.now()
-  let mtime: string | undefined
 
-  // 1) Read the file (from handle or blob)
-  let file: Blob
-  if (fileInfo.kind === 'blob') {
-    file = fileInfo.blob
-  } else if (fileInfo.kind === 'path') {
-    // Node.js environment — stat the file for size/mtime, then wrap it in a
-    // LazyFileBlob so the contents are streamed on demand rather than loaded
-    // into memory up-front.
-    const { stat } = await import('node:fs').then((m) => m.promises)
-    const fileStats = await stat(fileInfo.fullPath)
-    mtime = new Date(fileStats.mtimeMs).toISOString()
-    file = new LazyFileBlob(fileInfo.fullPath, 0, fileStats.size)
-  } else if (fileInfo.kind === 'http') {
-    const headers: Record<string, string> = {}
-    if (fileInfo.headers) {
-      Object.assign(headers, fileInfo.headers)
-    }
-    const resp = await fetch(fileInfo.url, { headers })
-    if (!resp.ok) {
-      throw new Error(
-        `Failed to fetch ${fileInfo.url}: ${resp.status} ${resp.statusText}`,
-      )
-    }
-    file = await resp.blob()
-
-    const lastModifiedHeader = resp.headers.get('last-modified')
-    if (lastModifiedHeader) {
-      mtime = new Date(lastModifiedHeader).toISOString()
-    }
-  } else if (fileInfo.kind === 's3') {
-    const { bucketOptions } = fileInfo
-    if (!bucketOptions) {
-      throw new Error(`No bucketOptions for S3 object ${fileInfo.objectKey}`)
-    }
-    // Dynamically import AWS SDK S3 client
-    const s3 = await loadS3Client()
-
-    const client = new s3.S3Client({
-      region: bucketOptions.region,
-      credentials: bucketOptions.credentials,
-      endpoint: bucketOptions.endpoint,
-      forcePathStyle: bucketOptions.forcePathStyle,
-    })
-    const fetchResponse = await client.send(
-      new s3.GetObjectCommand({
-        Bucket: bucketOptions.bucketName,
-        Key: fileInfo.objectKey,
-      }),
-    )
-
-    if (!fetchResponse.Body) {
-      throw new Error(
-        `Failed to fetch s3://${bucketOptions.bucketName}/${fileInfo.objectKey}: No data returned`,
-      )
-    }
-
-    // Convert the response Body (a stream) into a Blob
-    // The data type of Body is rather complex.
-    const streamToBlob = async (stream: AsyncIterable<any>): Promise<Blob> => {
-      const chunks: Uint8Array[] = []
-
-      for await (const chunk of stream as AsyncIterable<any>) {
-        let u8: Uint8Array
-
-        if (typeof chunk === 'string') {
-          u8 = new TextEncoder().encode(chunk)
-        } else if (chunk instanceof ArrayBuffer) {
-          u8 = new Uint8Array(chunk)
-        } else if (ArrayBuffer.isView(chunk)) {
-          const view = chunk as ArrayBufferView
-          u8 = new Uint8Array(
-            view.buffer,
-            (view as any).byteOffset ?? 0,
-            view.byteLength,
-          )
-        } else {
-          // Fallback - attempt to convert to Uint8Array
-          try {
-            u8 = new Uint8Array(chunk)
-          } catch (e) {
-            // If conversion fails, skip this chunk
-            continue
-          }
-        }
-
-        chunks.push(u8)
-      }
-
-      return new Blob(chunks as any, { type: 'application/octet-stream' })
-    }
-
-    file = await streamToBlob(fetchResponse.Body as any)
-
-    const lastModified = fetchResponse.LastModified
-    if (lastModified) {
-      mtime = new Date(lastModified).toISOString()
-    }
-  } else {
-    file = await fileInfo.fileHandle.getFile()
-  }
-
-  // 2) extract mtime if available
-  if (!mtime) {
-    try {
-      const maybeFile = file as File
-      if (maybeFile && typeof (maybeFile as any).lastModified === 'number') {
-        mtime = new Date((maybeFile as any).lastModified).toISOString()
-      }
-    } catch (e) {
-      // ignore
-    }
-  }
+  // 1) Read the file, and 2) its mtime if available
+  const { file, mtime } = await readInputFile(fileInfo)
 
   let preMappedHash: string | undefined
   let postMappedHash: string | undefined
-  const postMappedHashHeader = 'x-source-file-hash'
 
   // 4) decide if we can skip mapping based on previousSourceFileInfo
-  let canSkip = false
-
-  if (previousSourceFileInfo?.preMappedHash !== undefined) {
-    try {
-      // choose hashing algorithm: default to md5 for S3 ETag compatibility
-      preMappedHash = await hashStream(
-        file.stream() as unknown as AsyncIterable<Uint8Array>,
-        hashMethod ?? 'md5',
-        hashPartSize,
-      )
-    } catch (e) {
-      console.warn(`Failed to compute preMappedHash for ${fileInfo.name}`, e)
-    }
-
-    if (preMappedHash !== undefined) {
-      canSkip = previousSourceFileInfo.preMappedHash === preMappedHash
-    }
-  }
-
-  if (!canSkip) {
-    // basic: only size+mtime
-    if (
-      previousSourceFileInfo?.size !== undefined &&
-      previousSourceFileInfo?.mtime !== undefined
-    ) {
-      canSkip =
-        previousSourceFileInfo.size === fileInfo.size &&
-        previousSourceFileInfo.mtime === mtime
-    }
-  }
+  const unchangedSource = await checkUnchangedSource({
+    file,
+    fileInfo,
+    mtime,
+    previousSourceFileInfo,
+    hashMethod,
+    hashPartSize,
+  })
+  preMappedHash = unchangedSource.preMappedHash
+  const { canSkip } = unchangedSource
 
   const noMapResult = (
     outputFilePath?: string,
@@ -596,16 +462,12 @@ export async function curateOne({
 
   // If we didn't compute preMappedHash yet, do it now
   if (!preMappedHash) {
-    try {
-      // choose hashing algorithm: default to md5 for S3 ETag compatibility
-      preMappedHash = await hashStream(
-        readableStreamToAsyncIterable(file.stream()),
-        hashMethod ?? 'md5',
-        hashPartSize,
-      )
-    } catch (e) {
-      console.warn(`Failed to compute preMappedHash for ${fileInfo.name}`, e)
-    }
+    preMappedHash = await hashSourceFile(
+      file,
+      fileInfo.name,
+      hashMethod,
+      hashPartSize,
+    )
   }
 
   // 7) write output if requested
@@ -651,238 +513,18 @@ export async function curateOne({
       }
     }
 
-    // Check if outputTarget.directory is a FileSystemDirectoryHandle (browser) or string (Node.js)
-    if (
-      typeof outputTarget?.directory === 'object' &&
-      'getFileHandle' in outputTarget.directory
-    ) {
-      const subDirectoryHandle = await createNestedDirectories(
-        outputTarget.directory,
-        dirPath,
-      )
-      if (subDirectoryHandle === false) {
-        console.error(`Cannot create directory for ${dirPath}`)
-      } else {
-        const fileHandle = await subDirectoryHandle.getFileHandle(fileName, {
-          create: true,
-        })
-        const writable = await fileHandle.createWritable()
-        // Write via stream() rather than write(modifiedBlob): LazyCompositeBlob
-        // keeps an empty native Blob body and exposes its bytes only through the
-        // overridden stream(), which write(blob) bypasses (yielding 0-byte files).
-        for await (const chunk of readableStreamToAsyncIterable(
-          modifiedBlob.stream(),
-        )) {
-          await writable.write(chunk as unknown as Uint8Array<ArrayBuffer>)
-        }
-        await writable.close()
-      }
-    } else if (typeof outputTarget?.directory === 'string') {
-      // Node.js environment - use fs module to write file
-      const fs = await import('fs').then((mod) => mod.promises)
-      const path = await import('path')
-      const fullDirPath = path.resolve(outputTarget?.directory, dirPath)
-
-      try {
-        await fs.mkdir(fullDirPath, { recursive: true })
-      } catch (error) {
-        console.error(`Cannot create directory for ${fullDirPath}:`, error)
-        return clonedMapResults
-      }
-
-      const fullFilePath = path.join(fullDirPath, fileName)
-      const { createWriteStream } = await import('node:fs')
-      const { pipeline } = await import('node:stream/promises')
-      const { Readable } = await import('node:stream')
-      await pipeline(
-        Readable.fromWeb(
-          modifiedBlob.stream() as import('stream/web').ReadableStream,
-        ),
-        createWriteStream(fullFilePath),
-      )
-    } else if (
-      !outputTarget?.http &&
-      !outputTarget?.s3 &&
-      !outputTarget?.custom
-    ) {
-      // Only create mappedBlob when there is no output target at all (no
-      // directory, no HTTP endpoint, no S3 bucket, no custom uploader). When
-      // an upload target is present the blob has already been consumed and
-      // keeping it around retains the full file content in memory for every
-      // processed file, causing OOM crashes at scale.
-      clonedMapResults.mappedBlob = modifiedBlob
-    }
-
-    // If upload URL (bucket) is provided, perform an HTTP PUT upload to the server
-    if (outputTarget?.http) {
-      try {
-        // Encode each part of the path, but not the slashes
-        const key = clonedMapResults
-          .outputFilePath!.split('/')
-          .map(encodeURIComponent)
-          .join('/')
-
-        // Combine the full upload URL by appending the bucket URL + optional prefix + file name (key)
-        const uploadUrl = `${outputTarget.http.url}/${key}`
-
-        // Create headers per helper described by the user
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': fileName,
-          'X-File-Type': 'application/octet-stream',
-          'X-File-Size': String(modifiedBlob.size),
-          'X-Source-File-Size': String(clonedMapResults.fileInfo?.size ?? ''),
-          'X-Source-File-Modified-Time': mtime ?? '',
-          'X-Source-File-Hash': preMappedHash ?? '',
-        }
-
-        if (outputTarget.http.headers) {
-          Object.assign(headers, outputTarget.http.headers)
-        }
-
-        if (postMappedHashHeader && postMappedHash)
-          headers[postMappedHashHeader] = postMappedHash
-
-        const resp = await fetchWithRetry(uploadUrl, {
-          method: 'PUT',
-          headers,
-          body: modifiedBlob,
-        })
-
-        if (!resp.ok) {
-          console.error(
-            `Upload failed for ${uploadUrl}: ${resp.status} ${resp.statusText}`,
-          )
-          clonedMapResults.uploadErrors = clonedMapResults.uploadErrors ?? []
-          clonedMapResults.uploadErrors.push(
-            `Upload failed: ${resp.status} ${resp.statusText}`,
-          )
-        } else {
-          // attach upload info if available
-          const etag = resp.headers.get('etag') ?? undefined
-          clonedMapResults.outputUpload = clonedMapResults.outputUpload ?? {
-            url: uploadUrl,
-            status: resp.status,
-            etag,
-          }
-        }
-      } catch (e) {
-        console.error('Upload error', e)
-        clonedMapResults.uploadErrors = clonedMapResults.uploadErrors ?? []
-        clonedMapResults.uploadErrors.push(
-          `Upload error: ${e instanceof Error ? e.message : String(e)}`,
-        )
-      }
-    } else if (outputTarget?.s3) {
-      // Dynamically import AWS SDK S3 client and lib-storage Upload helper
-      const s3 = await loadS3Client()
-      const libStorage = await loadLibStorage()
-
-      const client = new s3.S3Client({
-        region: outputTarget.s3.region,
-        credentials: outputTarget.s3.credentials,
-        endpoint: outputTarget.s3.endpoint,
-        forcePathStyle: outputTarget.s3.forcePathStyle,
-      })
-
-      try {
-        const prefix = outputTarget.s3.prefix
-          ? outputTarget.s3.prefix.endsWith('/')
-            ? outputTarget.s3.prefix
-            : outputTarget.s3.prefix + '/'
-          : ''
-        const key = prefix + clonedMapResults.outputFilePath!
-
-        // Always route through lib-storage. When `uploadPartSize` is set,
-        // bodies larger than that value are uploaded via multipart and S3
-        // assigns a composite `<md5>-<N>` ETag; smaller bodies go through
-        // a single PutObject internally and get a plain-MD5 ETag. When
-        // `uploadPartSize` is undefined, we pass MAX_SAFE_INTEGER so every
-        // body fits in "one part" and lib-storage always falls back to a
-        // single PutObject — behaviourally identical to sending
-        // `PutObjectCommand` directly, but keeps the upload path uniform.
-        const partSize =
-          outputTarget.s3.uploadPartSize ?? Number.MAX_SAFE_INTEGER
-
-        const upload = new libStorage.Upload({
-          client,
-          params: {
-            Bucket: outputTarget.s3.bucketName,
-            Key: key,
-            Body: modifiedBlob.stream(),
-            ContentLength: modifiedBlob.size,
-            ContentType: 'application/octet-stream',
-            Metadata: {
-              'source-file-size': String(clonedMapResults.fileInfo?.size ?? ''),
-              'source-file-modified-time': mtime ?? '',
-              'source-file-hash': preMappedHash ?? '',
-              ...(postMappedHash
-                ? { 'source-file-post-mapped-hash': postMappedHash }
-                : {}),
-            },
-          },
-          partSize,
-        })
-        const uploadResponse = await upload.done()
-
-        const uploadUrl = `s3://${outputTarget.s3.bucketName}/${key}`
-        // attach upload info
-        clonedMapResults.outputUpload = {
-          url: uploadUrl,
-          status: 200,
-          etag: uploadResponse.ETag ?? undefined,
-        }
-      } catch (e) {
-        console.error('S3 Upload error', e)
-        clonedMapResults.uploadErrors = clonedMapResults.uploadErrors ?? []
-        clonedMapResults.uploadErrors.push(
-          `S3 Upload error: ${e instanceof Error ? e.message : String(e)}`,
-        )
-      }
-    } else if (outputTarget?.custom && !uploader) {
-      throw new Error(
-        'outputTarget.custom is set but no uploader was provided to curateOne',
-      )
-    } else if (outputTarget?.custom && uploader) {
-      try {
-        const key = clonedMapResults
-          .outputFilePath!.split('/')
-          .map(encodeURIComponent)
-          .join('/')
-
-        const headers: Record<string, string> = {
-          'Content-Type': modifiedBlob.type || 'application/octet-stream',
-          'X-File-Name': fileName,
-          'X-File-Size': String(modifiedBlob.size),
-          'X-Source-File-Size': String(clonedMapResults.fileInfo?.size ?? ''),
-          'X-Source-File-Modified-Time': mtime ?? '',
-          'x-source-file-hash': preMappedHash ?? '',
-        }
-        if (postMappedHash)
-          headers['x-source-file-post-mapped-hash'] = postMappedHash
-
-        const result = await uploader({
-          key,
-          stream: modifiedBlob.stream() as ReadableStream<Uint8Array>,
-          size: modifiedBlob.size,
-          contentType: modifiedBlob.type || 'application/octet-stream',
-          headers,
-          signal,
-        })
-
-        clonedMapResults.outputUpload = {
-          url: key,
-          status: 200,
-          etag: result.etag,
-        }
-      } catch (e) {
-        console.error('Custom upload error', e)
-        clonedMapResults.uploadErrors = clonedMapResults.uploadErrors ?? []
-        clonedMapResults.uploadErrors.push(
-          `Custom upload error: ${e instanceof Error ? e.message : String(e)}`,
-        )
-      }
-    }
+    const written = await writeOutput(clonedMapResults, {
+      outputTarget,
+      dirPath,
+      fileName,
+      modifiedBlob,
+      mtime,
+      preMappedHash,
+      postMappedHash,
+      uploader,
+      signal,
+    })
+    if (!written) return clonedMapResults
   }
 
   // 8) attach fileInfo and return

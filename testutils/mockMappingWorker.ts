@@ -3,7 +3,7 @@
  *
  * Provides configurable MockWorker instances that simulate normal operation,
  * crashes (onerror/exit), or hangs. Used with vi.doMock (Vitest) to
- * replace the real worker.ts module in tests.
+ * replace the real engine/worker.ts module in tests.
  */
 
 export type MockWorkerBehavior =
