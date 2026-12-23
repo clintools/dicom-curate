@@ -12,7 +12,7 @@ import hashUid from './hashUid'
 import { offsetDateTime } from './offsetDateTime'
 import type {
   Iso8601Duration,
-  TMapResults,
+  TDicomMapResults,
   TPs315EElement,
   TPs315Options,
 } from './types'
@@ -75,7 +75,7 @@ export default function deidentifyPS315E({
   naturalData: TNaturalData
   dicomPS315EOptions: TPs315Options
   dateOffset?: Iso8601Duration
-  mapResults: TMapResults
+  mapResults: TDicomMapResults
   originalDicomDict?: Record<string, any>
 }) {
   // Helper function to get original DICOM element from nested path

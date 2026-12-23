@@ -8,8 +8,8 @@ import getParser from './getParser'
 import { resolveOutputs } from './outputs'
 import type {
   TCurationSpecification,
+  TDicomMapResults,
   TMappingOptions,
-  TMapResults,
   TParser,
 } from './types'
 
@@ -17,8 +17,8 @@ export default function collectMappings(
   inputFilePath: string,
   dicomData: TDicomData,
   mappingOptions: TMappingOptions,
-): [TNaturalData, TMapResults] {
-  const mapResults: TMapResults = {
+): [TNaturalData, TDicomMapResults] {
+  const mapResults: TDicomMapResults = {
     // original UID for this dicomData
     sourceInstanceUID: '',
     // assembled string of path components
@@ -120,7 +120,7 @@ function applySpec({
   finalSpec: TCurationSpecification
   parser: TParser
   naturalData: TNaturalData
-  mapResults: TMapResults
+  mapResults: TDicomMapResults
 }): void {
   // preExclude: original DICOM tags visible via parser.getDicom / parser.getMetaDicom
   try {

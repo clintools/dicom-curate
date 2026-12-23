@@ -138,6 +138,10 @@ export type IntegrationOverrides = Partial<
     | 'signal'
     | 'skipCollectingMappings'
     | 'table'
+    | 'transforms'
+    | 'unmatchedFiles'
+    | 'fileInfoIndex'
+    | 'excludedPathGlobs'
   >
 >
 

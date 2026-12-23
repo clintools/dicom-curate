@@ -9,15 +9,16 @@ import {
   readableStreamToAsyncIterable,
 } from './engine/blobUtil'
 import { hashStream, phiSafeToken } from './engine/hash'
+import { OUTPUT_DIRECTORY_ERROR } from './engine/passThrough'
 import { readInputFile } from './engine/readInput'
 import { checkUnchangedSource, hashSourceFile } from './engine/unchanged'
 import { writeOutput } from './engine/writeOutput'
 import { assertOutputs, resolveOutputs } from './outputs'
 import type {
+  TDicomMapResults,
   TFileInfo,
   THashMethod,
   TMappingOptions,
-  TMapResults,
   TOutputTarget,
 } from './types'
 
@@ -172,8 +173,8 @@ export async function curateOne({
   signal,
 }: TCurateOneArgs): Promise<
   // anomalies is minimally present.
-  Omit<Partial<TMapResults>, 'anomalies'> & {
-    anomalies: TMapResults['anomalies']
+  Omit<Partial<TDicomMapResults>, 'anomalies'> & {
+    anomalies: TDicomMapResults['anomalies']
   }
 > {
   assertOutputs(mappingOptions)
@@ -208,7 +209,7 @@ export async function curateOne({
     outputFilePath?: string,
     knownPostMappedHash?: string,
   ) => {
-    const retval: TMapResults = {
+    const retval: TDicomMapResults = {
       sourceInstanceUID: `unchanged_${fileInfo.name.replace(/[^a-zA-Z0-9]/g, '_')}`,
       mappings: {},
       anomalies: [],
@@ -242,7 +243,7 @@ export async function curateOne({
   let mappedDicomData: {
     write: (...args: any[]) => ArrayBuffer | Blob | Promise<ArrayBuffer | Blob>
   }
-  let clonedMapResults: TMapResults
+  let clonedMapResults: TDicomMapResults
 
   if (mappingOptions.curationSpec !== 'none') {
     dcmjs.log.setLevel(dcmjs.log.levels.ERROR)
@@ -524,7 +525,14 @@ export async function curateOne({
       uploader,
       signal,
     })
-    if (!written) return clonedMapResults
+    if (!written) {
+      // Retryable: without fileInfo, nothing marks the file unchanged.
+      clonedMapResults.uploadErrors = [
+        ...(clonedMapResults.uploadErrors ?? []),
+        OUTPUT_DIRECTORY_ERROR,
+      ]
+      return clonedMapResults
+    }
   }
 
   // 8) attach fileInfo and return

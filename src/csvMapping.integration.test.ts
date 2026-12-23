@@ -15,6 +15,7 @@ import {
   useWorkspaces,
   writeImages,
 } from '../testutils/integrationHarness'
+import type { TDicomMapResults } from './types'
 
 /** Target ids this suite maps onto; source ids come from `writeImages`. */
 const mappedId = (i: number) => `NEW-${String(i).padStart(4, '0')}`
@@ -42,7 +43,7 @@ describe('direct CSV-load mapping through real workers', () => {
     expect(result.response).toBe('done')
     expect(result.processedFiles).toBe(count)
 
-    const results = result.mapResultsList ?? []
+    const results = (result.mapResultsList ?? []) as TDicomMapResults[]
     expect(results).toHaveLength(count)
     for (const r of results) {
       expect(r.errors ?? []).toEqual([])
@@ -86,7 +87,7 @@ describe('direct CSV-load mapping through real workers', () => {
       }),
     )
 
-    const [mapped] = result.mapResultsList ?? []
+    const [mapped] = (result.mapResultsList ?? []) as TDicomMapResults[]
     expect(mapped.errors).toEqual([])
     expect(mapped.mappings.PatientID[3]).toBe(mappedId(0))
     expect(mapped.outputFilePath).toMatch(/^curated\//)
@@ -113,7 +114,7 @@ describe('direct CSV-load mapping through real workers', () => {
       }),
     )
 
-    const results = result.mapResultsList ?? []
+    const results = (result.mapResultsList ?? []) as TDicomMapResults[]
     expect(results).toHaveLength(count)
 
     const failed = results.filter((r) => (r.errors ?? []).length > 0)
@@ -168,7 +169,7 @@ describe('direct CSV-load mapping through real workers', () => {
           table: rows,
         }),
       )
-      return result.mapResultsList
+      return result.mapResultsList as TDicomMapResults[]
     }
 
     const first = await run(table)

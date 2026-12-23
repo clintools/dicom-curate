@@ -1,7 +1,12 @@
 import type { Dirent } from 'fs'
 import { delay } from './delay'
 import { loadS3Client } from './s3Client'
-import { routeFile, type TTransformRoute, transformField } from './transform'
+import {
+  routeFile,
+  routeId,
+  type TTransformRoute,
+  transformField,
+} from './transform'
 import type {
   TFileInfo,
   TFileInfoIndex,
@@ -218,6 +223,8 @@ type CommonFileScanRequestFields = {
   noDefaultExclusions?: boolean
   /** The transforms' routes, in order. See ScanFilters.routes. */
   transforms?: TTransformRoute[]
+  /** See ScanFilters.defaultTransform. */
+  defaultTransform?: string
   /** Only used when `transforms` is absent. See ScanFilters. */
   noDicomSignatureCheck?: boolean
 }
@@ -271,6 +278,11 @@ export type ScanFilters = {
    * the filters a scan request carried before transforms.
    */
   routes?: TTransformRoute[]
+  /**
+   * The id of the transform 'file' messages leave unnamed (see transform.ts).
+   * When absent, the first route's.
+   */
+  defaultTransform?: string
   noDicomSignatureCheck: boolean
   noDefaultExclusions: boolean
 }
@@ -293,6 +305,18 @@ function scanRoutes(filters: ScanFilters): readonly TTransformRoute[] {
   return filters.noDicomSignatureCheck
     ? [LEGACY_ANY_FILE_ROUTE]
     : [LEGACY_DICOM_ROUTE]
+}
+
+/** The transform field of a 'file' message for the route at `index`. */
+function fileTransformField(
+  filters: ScanFilters,
+  index: number,
+): { transform?: string } {
+  const routes = scanRoutes(filters)
+  return transformField(
+    routes[index],
+    filters.defaultTransform ?? routeId(routes[0]),
+  )
 }
 
 /** Per-scan context handed to the traversal functions. */
@@ -357,48 +381,41 @@ async function shouldProcessFile(
   filePath: string,
   filters: ScanFilters,
 ): Promise<number | undefined> {
-  try {
-    // Check if the file path matches any excluded path patterns (silent skip)
-    if (filters.excludedPathRegexes.some((regex) => regex.test(filePath))) {
-      return undefined
-    }
-
-    // Check if the file is in the list of excluded files
-    if (
-      allExcludedFiletypes(filters).some(
-        (excluded) => file.name.toLowerCase() === excluded.toLowerCase(),
-      )
-    ) {
-      fileAnomalies.push(`Skipped excluded file: ${file.name}`)
-      return undefined
-    }
-
-    return await routeFile(
-      {
-        name: file.name,
-        size: file.size,
-        readAscii: async (offset, length) => {
-          const headerBytes = await file
-            .slice(offset, offset + length)
-            .arrayBuffer()
-          const headerView = new Uint8Array(headerBytes)
-          let ascii = ''
-          for (let i = 0; i < length; i++) {
-            ascii += String.fromCharCode(headerView[i])
-          }
-          return ascii
-        },
-      },
-      scanRoutes(filters),
-      fileAnomalies,
-    )
-  } catch (error) {
-    fileAnomalies.push(
-      `Unable to determine file validity - processing anyway: ${file.name} - ${error}`,
-    )
-    // If vetting process fails, let the parser decide
-    return 0
+  // Check if the file path matches any excluded path patterns (silent skip)
+  if (filters.excludedPathRegexes.some((regex) => regex.test(filePath))) {
+    return undefined
   }
+
+  // Check if the file is in the list of excluded files
+  if (
+    allExcludedFiletypes(filters).some(
+      (excluded) => file.name.toLowerCase() === excluded.toLowerCase(),
+    )
+  ) {
+    fileAnomalies.push(`Skipped excluded file: ${file.name}`)
+    return undefined
+  }
+
+  return await routeFile(
+    {
+      name: file.name,
+      path: filePath,
+      size: file.size,
+      readAscii: async (offset, length) => {
+        const headerBytes = await file
+          .slice(offset, offset + length)
+          .arrayBuffer()
+        const headerView = new Uint8Array(headerBytes)
+        let ascii = ''
+        for (let i = 0; i < length; i++) {
+          ascii += String.fromCharCode(headerView[i])
+        }
+        return ascii
+      },
+    },
+    scanRoutes(filters),
+    fileAnomalies,
+  )
 }
 
 /** Whether an S3 object is processed. See routeS3Item. */
@@ -416,38 +433,30 @@ async function routeS3Item(
   fileAnomalies: string[],
   filters: ScanFilters,
 ): Promise<number | undefined> {
-  try {
-    // Check if the file path matches any excluded path patterns (silent skip)
-    if (filters.excludedPathRegexes.some((regex) => regex.test(s3Item.Key))) {
-      return undefined
-    }
-
-    // Check if the file is in the list of excluded files
-    if (
-      isS3KeyExcludedByName(
-        s3Item.Key,
-        filters.excludedFiletypes,
-        !filters.noDefaultExclusions,
-      )
-    ) {
-      fileAnomalies.push(`Skipped excluded file: ${s3Item.Key}`)
-      return undefined
-    }
-
-    // Note: We cannot check for a signature without downloading the object,
-    // so no readAscii: signatures are skipped and the processor decides later.
-    return await routeFile(
-      { name: s3Item.Key, size: s3Item.Size },
-      scanRoutes(filters),
-      fileAnomalies,
-    )
-  } catch (error) {
-    fileAnomalies.push(
-      `Unable to determine file validity - processing anyway: ${s3Item.Key} - ${error}`,
-    )
-    // If vetting process fails, let the parser decide
-    return 0
+  // Check if the file path matches any excluded path patterns (silent skip)
+  if (filters.excludedPathRegexes.some((regex) => regex.test(s3Item.Key))) {
+    return undefined
   }
+
+  // Check if the file is in the list of excluded files
+  if (
+    isS3KeyExcludedByName(
+      s3Item.Key,
+      filters.excludedFiletypes,
+      !filters.noDefaultExclusions,
+    )
+  ) {
+    fileAnomalies.push(`Skipped excluded file: ${s3Item.Key}`)
+    return undefined
+  }
+
+  // Note: We cannot check for a signature without downloading the object,
+  // so no readAscii: signatures are skipped and the processor decides later.
+  return await routeFile(
+    { name: s3Item.Key, path: s3Item.Key, size: s3Item.Size },
+    scanRoutes(filters),
+    fileAnomalies,
+  )
 }
 
 /**
@@ -462,49 +471,42 @@ async function shouldProcessFileNode(
   relativePath: string,
   filters: ScanFilters,
 ): Promise<number | undefined> {
-  try {
-    // Check if the file path matches any excluded path patterns (silent skip)
-    if (filters.excludedPathRegexes.some((regex) => regex.test(relativePath))) {
-      return undefined
-    }
-
-    // Check if the file is in the list of excluded files
-    if (
-      allExcludedFiletypes(filters).some(
-        (excluded) => fileName.toLowerCase() === excluded.toLowerCase(),
-      )
-    ) {
-      fileAnomalies.push(`Skipped excluded file: ${fileName}`)
-      return undefined
-    }
-
-    return await routeFile(
-      {
-        name: fileName,
-        size: fileSize,
-        // Reads only the signature bytes
-        readAscii: async (offset, length) => {
-          const fs = await import('fs/promises')
-          const fh = await fs.open(filePath, 'r')
-          try {
-            const buffer = Buffer.alloc(length)
-            await fh.read(buffer, 0, length, offset)
-            return buffer.toString('ascii')
-          } finally {
-            await fh.close()
-          }
-        },
-      },
-      scanRoutes(filters),
-      fileAnomalies,
-    )
-  } catch (error) {
-    fileAnomalies.push(
-      `Unable to determine file validity - processing anyway: ${fileName} - ${error}`,
-    )
-    // If vetting process fails, let the parser decide
-    return 0
+  // Check if the file path matches any excluded path patterns (silent skip)
+  if (filters.excludedPathRegexes.some((regex) => regex.test(relativePath))) {
+    return undefined
   }
+
+  // Check if the file is in the list of excluded files
+  if (
+    allExcludedFiletypes(filters).some(
+      (excluded) => fileName.toLowerCase() === excluded.toLowerCase(),
+    )
+  ) {
+    fileAnomalies.push(`Skipped excluded file: ${fileName}`)
+    return undefined
+  }
+
+  return await routeFile(
+    {
+      name: fileName,
+      path: relativePath,
+      size: fileSize,
+      // Reads only the signature bytes
+      readAscii: async (offset, length) => {
+        const fs = await import('fs/promises')
+        const fh = await fs.open(filePath, 'r')
+        try {
+          const buffer = Buffer.alloc(length)
+          await fh.read(buffer, 0, length, offset)
+          return buffer.toString('ascii')
+        } finally {
+          await fh.close()
+        }
+      },
+    },
+    scanRoutes(filters),
+    fileAnomalies,
+  )
 }
 
 // --------------------------------------------------------------------------
@@ -587,7 +589,7 @@ async function feedHandleFile(
     emit({
       response: 'file',
       fileInfo,
-      ...transformField(scanRoutes(filters), route),
+      ...fileTransformField(filters, route),
       previousFileInfo: prev,
     } satisfies FileScanMsg)
     return true
@@ -667,7 +669,7 @@ async function feedNodeFile(
     emit({
       response: 'file',
       fileInfo,
-      ...transformField(scanRoutes(filters), route),
+      ...fileTransformField(filters, route),
       previousFileInfo: prev,
     } satisfies FileScanMsg)
     return true
@@ -716,7 +718,7 @@ async function feedS3Item(
     emit({
       response: 'file',
       fileInfo,
-      ...transformField(scanRoutes(filters), route),
+      ...fileTransformField(filters, route),
       previousFileInfo,
     } satisfies FileScanMsg)
     return true
@@ -1503,6 +1505,7 @@ export function createScanHandler({ emit, close }: ScanHandlerBindings) {
             (pattern: string) => new RegExp(pattern),
           ),
           routes: eventData.transforms,
+          defaultTransform: eventData.defaultTransform,
           noDicomSignatureCheck: eventData.noDicomSignatureCheck ?? false,
           noDefaultExclusions: eventData.noDefaultExclusions ?? false,
         }

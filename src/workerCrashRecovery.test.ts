@@ -29,7 +29,11 @@ import {
   resetMockWorkers,
 } from '../testutils/mockMappingWorker'
 import { MockScanWorker } from '../testutils/mockScanWorker'
-import type { TCurationSpecification, TProgressMessage } from './types'
+import type {
+  TCurationSpecification,
+  TDicomMapResults,
+  TProgressMessage,
+} from './types'
 
 let scanWorkerInstance: MockScanWorker | undefined
 
@@ -774,7 +778,7 @@ describe('worker crash recovery', () => {
       expect(result.response).toBe('done')
       expect(doneMessages).toHaveLength(1)
       expect(
-        result.mapResultsList!.filter((r) =>
+        (result.mapResultsList as TDicomMapResults[]).filter((r) =>
           r.sourceInstanceUID.startsWith('scan_'),
         ),
       ).toHaveLength(1)

@@ -90,7 +90,20 @@ export async function writeOutput(
     // Node.js environment - use fs module to write file
     const fs = await import('fs').then((mod) => mod.promises)
     const path = await import('path')
-    const fullDirPath = path.resolve(outputTarget?.directory, dirPath)
+    const root = path.resolve(outputTarget.directory)
+    const fullDirPath = path.resolve(root, dirPath)
+    // Contained by the platform's own rules, so a `..`, an absolute path or,
+    // on Windows, a drive or backslash in a name cannot leave the root.
+    const relative = path.relative(root, path.join(fullDirPath, fileName))
+    if (
+      relative === '' ||
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      console.error('The output path leaves the output directory: not written')
+      return false
+    }
 
     try {
       await fs.mkdir(fullDirPath, { recursive: true })

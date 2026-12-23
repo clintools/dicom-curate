@@ -1,7 +1,7 @@
 import type { MappingRequest } from '../src/applyMappingsWorker'
 import { createWorker } from '../src/engine/worker'
 import type { FileScanMsg } from '../src/scanDirectoryWorker'
-import type { TMapResults } from '../src/types'
+import type { TDicomMapResults } from '../src/types'
 
 export type FileScanFileMsg = Extract<FileScanMsg, { response: 'file' }>
 export type FileScanAnomalyMsg = Extract<
@@ -84,7 +84,7 @@ export async function collectScanMessages(
 }
 
 export type MappingWorkerResult =
-  | { kind: 'finished'; mapResults: TMapResults }
+  | { kind: 'finished'; mapResults: TDicomMapResults }
   | { kind: 'error'; error: string; fileInfo?: MappingRequest['fileInfo'] }
   | { kind: 'lookup'; outputPath: string }
   | { kind: 'timeout' }
@@ -122,7 +122,7 @@ export async function runMappingWorker(
       if (msg.response === 'finished') {
         results.push({
           kind: 'finished',
-          mapResults: msg.mapResults as TMapResults,
+          mapResults: msg.mapResults as TDicomMapResults,
         })
         clearTimeout(timeout)
         worker.terminate()

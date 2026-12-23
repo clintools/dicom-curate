@@ -1,3 +1,4 @@
+import { transformKind } from './transform'
 import type { TFileInfo } from './types'
 import {
   type LookupResponse,
@@ -31,7 +32,8 @@ export type TWorkerIO = {
 }
 
 /**
- * Handles one 'apply' request. The outer call runs before the per-file error
+ * Handles one 'apply' request, for the transform `request.transform` names or
+ * the default. The outer call runs before the per-file error
  * handling, so what it throws escapes the message handler; the promise the
  * inner call returns is the file's result, or its error response.
  */
@@ -39,10 +41,14 @@ export type TFileProcessor<TRequest extends TApplyRequest, TResult> = (
   request: TRequest,
 ) => (io: TWorkerIO) => Promise<TResult>
 
-/** A file worker's transforms: each kind's processor, and the default kind. */
+/**
+ * A file worker's transforms: each kind's processor, and the run's default
+ * transform. A request names a transform by id (see transformId), and goes to
+ * the processor of that id's kind.
+ */
 export type TFileTransforms<TRequest extends TApplyRequest, TResult> = {
-  /** Handles requests that name no transform. */
-  defaultKind: string
+  /** The transform of a request that names none. */
+  defaultTransform: (request: TRequest) => string
   processors: ReadonlyMap<string, TFileProcessor<TRequest, TResult>>
 }
 
@@ -178,10 +184,10 @@ export function createWorkerHandler<TRequest extends TApplyRequest, TResult>(
       return
     }
 
-    const kind = data.transform ?? transforms.defaultKind
-    const processFile = transforms.processors.get(kind)
+    const id = data.transform ?? transforms.defaultTransform(data)
+    const processFile = transforms.processors.get(transformKind(id))
     if (!processFile) {
-      postErrorResponse(new Error(`Unknown transform: ${kind}`), data.fileInfo)
+      postErrorResponse(new Error(`Unknown transform: ${id}`), data.fileInfo)
       return
     }
 

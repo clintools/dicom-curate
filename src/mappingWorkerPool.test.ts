@@ -202,6 +202,90 @@ describe('dispatchMappingJobs', () => {
     expect(applies[1].transform).toBe('copy')
   })
 
+  it('sends the target path rules only when a transform has one', async () => {
+    configureMockMappingWorkers(['normal'])
+
+    const progressMessages: any[] = []
+    await pool.initializeMappingWorkers(
+      true,
+      undefined,
+      (msg: any) => progressMessages.push(msg),
+      1,
+    )
+    const targetPaths = { passthrough: { template: 'x/{name}' } }
+    pool.setMappingWorkerOptions({
+      curationSpec: () => ({}),
+      targetPaths,
+    } as any)
+    pool.setDirectoryScanFinished(true)
+    pool.filesToProcess.push(queueFile('a.dcm'))
+
+    await pool.dispatchMappingJobs()
+    await waitFor(() => progressMessages.some((m) => m.response === 'done'))
+
+    const [apply] = getMockWorkersCreated()
+      .flatMap((w) => w.messagesReceived)
+      .filter((m) => m.request === 'apply')
+    expect(apply.targetPaths).toEqual(targetPaths)
+    expect(apply.serializedMappingOptions).not.toHaveProperty('targetPaths')
+  })
+
+  it.each([
+    ['a named pass-through transform', () => ({}), 'passthrough#1'],
+    ["'none', whose default is pass-through", 'none', undefined],
+  ])('reports a lost file of %s in the pass-through shape', async (_, curationSpec, transform) => {
+    configureMockMappingWorkers(['crash-exit'])
+
+    const progressMessages: any[] = []
+    await pool.initializeMappingWorkers(
+      false,
+      undefined,
+      (msg: any) => progressMessages.push(msg),
+      1,
+    )
+    pool.setMappingWorkerOptions({ curationSpec } as any)
+    pool.setDirectoryScanFinished(true)
+    pool.filesToProcess.push({
+      ...queueFile('notes.txt'),
+      ...(transform && { transform }),
+    })
+
+    await pool.dispatchMappingJobs()
+    await waitFor(() => progressMessages.some((m) => m.response === 'done'))
+
+    const [lost] = progressMessages.at(-1).mapResultsList
+    expect(lost).toMatchObject({
+      transform: 'passthrough',
+      workerLost: true,
+      errors: [expect.any(String)],
+    })
+    for (const field of ['sourceInstanceUID', 'mappings', 'quarantine']) {
+      expect(lost).not.toHaveProperty(field)
+    }
+  })
+
+  it('reports a lost DICOM file in the DICOM shape', async () => {
+    configureMockMappingWorkers(['crash-exit'])
+
+    const progressMessages: any[] = []
+    await pool.initializeMappingWorkers(
+      false,
+      undefined,
+      (msg: any) => progressMessages.push(msg),
+      1,
+    )
+    pool.setMappingWorkerOptions({ curationSpec: () => ({}) } as any)
+    pool.setDirectoryScanFinished(true)
+    pool.filesToProcess.push(queueFile('a.dcm'))
+
+    await pool.dispatchMappingJobs()
+    await waitFor(() => progressMessages.some((m) => m.response === 'done'))
+
+    const [lost] = progressMessages.at(-1).mapResultsList
+    expect(lost).not.toHaveProperty('transform')
+    expect(lost.sourceInstanceUID).toMatch(/^worker_crash_/)
+  })
+
   it('keeps pumping when the consumer progress callback throws', async () => {
     configureMockMappingWorkers(['normal'])
 

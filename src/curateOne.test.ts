@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as dcmjs from 'dcmjs'
 import { generateFile } from 'dicom-synth'
 import {
@@ -22,6 +25,7 @@ import {
 } from './curateOne'
 import { defaultPs315Options } from './deidentifyPS315E'
 import { hash } from './engine/hash'
+import { OUTPUT_DIRECTORY_ERROR } from './engine/passThrough'
 import type {
   TCurationSpecification,
   TFileInfo,
@@ -636,6 +640,40 @@ describe('curateOne PixelData preservation', () => {
     // Original pixel bytes preserved verbatim at the tail.
     const tail = outputBytes.slice(outputBytes.length - pixelBytes.length)
     expect(Array.from(tail)).toEqual(Array.from(pixelBytes))
+  })
+
+  it('reports an upload error for an output path that leaves the output directory', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'curate-one-escape-'))
+    try {
+      const dicomBytes = buildDicomWithPixelData(new Uint8Array([1, 2]))
+      const result = await curateOne({
+        fileInfo: {
+          kind: 'blob',
+          blob: new Blob([dicomBytes.buffer as ArrayBuffer]),
+          path: 'in',
+          name: 'test.dcm',
+          size: dicomBytes.length,
+        },
+        outputTarget: { directory: join(root, 'out') },
+        mappingOptions: {
+          curationSpec: () => ({
+            inputPathPattern: 'a',
+            version: '4.0',
+            hostProps: {},
+            dicomPS315EOptions: 'Off',
+            modifyDicomHeader: () => ({}),
+            outputFilePathComponents: () => ['..', 'escaped', 'x.dcm'],
+            errors: () => [],
+          }),
+        },
+      })
+
+      expect(result.uploadErrors).toEqual([OUTPUT_DIRECTORY_ERROR])
+      expect(result.fileInfo).toBeUndefined()
+      expect(existsSync(join(root, 'escaped'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('does not double-append PixelData when the spec produces no header changes', async () => {
