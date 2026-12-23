@@ -95,6 +95,64 @@ export class LazyFileBlob extends Blob {
 }
 
 /**
+ * Lazy Blob whose bytes come from a source opened afresh by each `stream()`,
+ * such as a GET of a remote object, so the whole file is never resident.
+ * Extends the native `Blob` for the same reasons as LazyFileBlob: undici's
+ * fetch takes it as a body, reading it through `stream()`, with `size` as
+ * its Content-Length.
+ */
+export class LazyStreamBlob extends Blob {
+  declare readonly size: number
+
+  constructor(
+    private readonly open: () => Promise<ReadableStream<Uint8Array>>,
+    size: number,
+    type = 'application/octet-stream',
+  ) {
+    super([], { type })
+    Object.defineProperty(this, 'size', { value: size, configurable: true })
+  }
+
+  override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const { open } = this
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    return new ReadableStream<Uint8Array<ArrayBuffer>>({
+      async pull(controller) {
+        reader ??= (await open()).getReader()
+        const { done, value } = await reader.read()
+        if (done) {
+          controller.close()
+        } else {
+          controller.enqueue(value as Uint8Array<ArrayBuffer>)
+        }
+      },
+      cancel(reason) {
+        return reader?.cancel(reason)
+      },
+    })
+  }
+
+  override async arrayBuffer(): Promise<ArrayBuffer> {
+    const chunks: Uint8Array[] = []
+    for await (const chunk of readableStreamToAsyncIterable(this.stream())) {
+      chunks.push(chunk)
+    }
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0))
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out.buffer as ArrayBuffer
+  }
+
+  /** Not supported: the native slice would read the empty underlying Blob. */
+  override slice(): Blob {
+    throw new Error('LazyStreamBlob cannot be sliced')
+  }
+}
+
+/**
  * Lazy composite Blob: an in-memory DICOM header buffer followed by a lazy
  * file Blob (pixel data). Avoids loading pixel data into memory when only the
  * DICOM header has changed. Like `LazyFileBlob`, extends native `Blob` so

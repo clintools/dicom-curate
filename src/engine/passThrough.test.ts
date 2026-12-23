@@ -5,8 +5,14 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {
+  type MockS3Server,
+  startMockS3Server,
+} from '../../testutils/mockS3Server'
 import {
   OUTPUT_DIRECTORY_ERROR,
   passThroughFile,
@@ -330,5 +336,119 @@ describe('passThroughFile', () => {
       status: 200,
       etag: 'e',
     })
+  })
+})
+
+describe('passThroughFile streaming', () => {
+  const BIG = Buffer.alloc(3 * 1024 * 1024 + 17)
+  for (let i = 0; i < BIG.length; i++) BIG[i] = (i * 31) % 251
+
+  let server: MockS3Server | undefined
+  let http: Server | undefined
+  let root: string
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'pass-through-stream-'))
+  })
+
+  afterEach(async () => {
+    await server?.close()
+    server = undefined
+    await new Promise<void>((resolve) =>
+      http ? http.close(() => resolve()) : resolve(),
+    )
+    http = undefined
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  /** An HTTP server serving BIG at GET, and keeping what each PUT sent. */
+  async function httpServer() {
+    const puts: { url: string; bytes: Buffer; length?: string }[] = []
+    const gets: string[] = []
+    http = createServer(async (req, res) => {
+      if (req.method === 'PUT') {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        puts.push({
+          url: req.url ?? '',
+          bytes: Buffer.concat(chunks),
+          length: req.headers['content-length'],
+        })
+        res.writeHead(200, { ETag: '"put"' })
+        res.end()
+        return
+      }
+      gets.push(req.url ?? '')
+      res.writeHead(200, {
+        'Content-Length': BIG.length,
+        'Last-Modified': new Date('2026-02-01T00:00:00Z').toUTCString(),
+      })
+      res.end(BIG)
+    })
+    await new Promise<void>((resolve) => http!.listen(0, '127.0.0.1', resolve))
+    const { port } = http.address() as AddressInfo
+    return { url: `http://127.0.0.1:${port}`, puts, gets }
+  }
+
+  it('streams an S3 object through, with its size and mtime from a 1-byte GET', async () => {
+    server = await startMockS3Server()
+    server.buckets.set('in', new Map([['a/big.bin', BIG]]))
+    const outputDir = join(root, 'out')
+
+    const result = await passThroughFile({
+      fileInfo: {
+        kind: 's3',
+        objectKey: 'a/big.bin',
+        path: 'a',
+        name: 'big.bin',
+        size: BIG.length,
+        bucketOptions: {
+          bucketName: 'in',
+          region: 'us-east-1',
+          endpoint: server.endpoint,
+          forcePathStyle: true,
+          credentials: { accessKeyId: 'K', secretAccessKey: 'S' },
+        },
+      },
+      outputTarget: { directory: outputDir },
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+
+    expect(result.errors).toEqual([])
+    expect(readFileSync(join(outputDir, 'a', 'big.bin')).equals(BIG)).toBe(true)
+    expect(result.fileInfo?.mtime).toBe('2026-01-01T00:00:00.000Z')
+    // A 1-byte GET for the metadata, then one streamed GET to hash and one to
+    // write: never one download held for both.
+    expect(
+      server.requests.filter((r) => r.op === 'get').map((r) => r.range),
+    ).toEqual(['bytes=0-0', undefined, undefined])
+  })
+
+  it('streams an HTTP file to an HTTP PUT byte for byte', async () => {
+    const { url, puts, gets } = await httpServer()
+
+    const result = await passThroughFile({
+      fileInfo: {
+        kind: 'http',
+        url: `${url}/source/big.bin`,
+        path: 'source',
+        name: 'big.bin',
+        size: -1,
+      },
+      outputTarget: { http: { url: `${url}/upload` } },
+      write: true,
+      targetPath: targetPathFunction({ template: 'copied/{name}' }),
+    })
+
+    expect(result.errors).toEqual([])
+    expect(result.uploadErrors).toBeUndefined()
+    expect(result.fileInfo?.mtime).toBe('2026-02-01T00:00:00.000Z')
+    expect(puts).toHaveLength(1)
+    expect(puts[0].url).toBe('/upload/copied/big.bin')
+    expect(puts[0].length).toBe(String(BIG.length))
+    expect(puts[0].bytes.equals(BIG)).toBe(true)
+    // A first GET for the length, then one to hash and one to upload.
+    expect(gets).toHaveLength(3)
   })
 })

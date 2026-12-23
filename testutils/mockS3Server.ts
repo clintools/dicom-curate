@@ -1,11 +1,13 @@
 /**
- * Local S3 stand-in for credential tests: path-style ListObjectsV2, GetObject
- * and PutObject, recording the access key ID that signed each request.
+ * Local S3 stand-in: path-style ListObjectsV2, GetObject (with single byte
+ * ranges), PutObject and multipart uploads, recording the access key ID that
+ * signed each request.
  *
  * Reached through `endpoint` and `forcePathStyle: true`. Signatures are not
  * verified; only the `Credential=<AKID>/` scope of the SigV4 header is read.
  */
 import { createHash } from 'node:crypto'
+import { createReadStream, statSync } from 'node:fs'
 import {
   createServer,
   type IncomingMessage,
@@ -29,6 +31,16 @@ export type MockS3Server = {
   endpoint: string
   /** Objects per bucket; PutObject creates the bucket on first write. */
   buckets: Map<string, Map<string, Buffer>>
+  /**
+   * Objects served from files on disk, never held in memory: bucket -> key ->
+   * path. GetObject only: they are not listed.
+   */
+  files: Map<string, Map<string, string>>
+  /**
+   * With `discardUploads`, what each completed upload sent, in place of the
+   * object: hashed as it arrived, then dropped.
+   */
+  discarded: { bucket: string; key: string; size: number; etag: string }[]
   requests: S3RequestRecord[]
   /** Reject later `op` requests signed with this key. */
   revoke(accessKeyId: string, op: S3Op): void
@@ -61,19 +73,45 @@ function accessKeyIdOf(req: IncomingMessage): string | undefined {
   return /Credential=([^/]+)\//.exec(req.headers.authorization ?? '')?.[1]
 }
 
-async function readBody(req: IncomingMessage): Promise<Buffer> {
+/** A request body: its bytes, unless discarded, with its size and MD5. */
+type Body = { bytes?: Buffer; size: number; md5: Buffer }
+
+async function readBody(req: IncomingMessage, keep: boolean): Promise<Body> {
   const chunks: Buffer[] = []
-  for await (const chunk of req) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks)
+  const md5 = createHash('md5')
+  let size = 0
+  for await (const chunk of req) {
+    md5.update(chunk as Buffer)
+    size += (chunk as Buffer).length
+    if (keep) chunks.push(chunk as Buffer)
+  }
+  return {
+    ...(keep && { bytes: Buffer.concat(chunks) }),
+    size,
+    md5: md5.digest(),
+  }
 }
 
 export async function startMockS3Server({
   pageSize = 1000,
+  discardUploads = false,
 }: {
   /** Keys per ListObjectsV2 page, whatever `max-keys` the client sends. */
   pageSize?: number
+  /**
+   * Hash upload bodies as they arrive and keep only their size and ETag, in
+   * `discarded`, so a large upload does not land in this process's memory.
+   */
+  discardUploads?: boolean
 } = {}): Promise<MockS3Server> {
   const buckets = new Map<string, Map<string, Buffer>>()
+  const files = new Map<string, Map<string, string>>()
+  const discarded: MockS3Server['discarded'] = []
+  const multipart = new Map<
+    string,
+    { bucket: string; key: string; parts: Map<number, Body> }
+  >()
+  let nextUploadId = 1
   const requests: S3RequestRecord[] = []
   const revoked = new Set<string>()
 
@@ -107,7 +145,13 @@ export async function startMockS3Server({
       .split('/')
       .map(decodeURIComponent)
     const key = keyParts.join('/')
-    const op: S3Op = req.method === 'PUT' ? 'put' : key === '' ? 'list' : 'get'
+    // Multipart requests (POST, and PUT with a part number) count as puts.
+    const op: S3Op =
+      req.method === 'PUT' || req.method === 'POST'
+        ? 'put'
+        : key === ''
+          ? 'list'
+          : 'get'
     const accessKeyId = accessKeyIdOf(req)
 
     const range = req.headers.range
@@ -122,7 +166,7 @@ export async function startMockS3Server({
     server.onRequest?.(record)
 
     // Drained before any reply so a rejected PutObject cannot stall its socket.
-    const body = await readBody(req)
+    const body = await readBody(req, !discardUploads || req.method === 'POST')
 
     if (record.rejected || revoked.has(`${accessKeyId}:${op}`)) {
       record.rejected = true
@@ -133,15 +177,58 @@ export async function startMockS3Server({
 
     const objects = buckets.get(bucket)
     if (op === 'put') {
-      const target = objects ?? new Map<string, Buffer>()
-      buckets.set(bucket, target)
-      target.set(key, body)
-      res.writeHead(200, { ETag: etagOf(body) })
+      const uploadId = url.searchParams.get('uploadId')
+      if (req.method === 'POST' && url.searchParams.has('uploads')) {
+        const id = String(nextUploadId++)
+        multipart.set(id, { bucket, key, parts: new Map() })
+        res.writeHead(200, { 'Content-Type': 'application/xml' })
+        res.end(
+          `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>${xmlEscape(bucket)}</Bucket><Key>${xmlEscape(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`,
+        )
+        return
+      }
+      const upload = uploadId ? multipart.get(uploadId) : undefined
+      if (uploadId && !upload) {
+        res.writeHead(404, { 'Content-Type': 'application/xml' })
+        res.end(
+          '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchUpload</Code></Error>',
+        )
+        return
+      }
+      if (upload && req.method === 'PUT') {
+        upload.parts.set(Number(url.searchParams.get('partNumber')), body)
+        res.writeHead(200, { ETag: `"${body.md5.toString('hex')}"` })
+        res.end()
+        return
+      }
+      if (upload && uploadId) {
+        multipart.delete(uploadId)
+        const parts = [...upload.parts.entries()]
+          .sort(([a], [b]) => a - b)
+          .map(([, part]) => part)
+        const etag = `"${createHash('md5')
+          .update(Buffer.concat(parts.map((p) => p.md5)))
+          .digest('hex')}-${parts.length}"`
+        store(upload.bucket, upload.key, parts, etag)
+        res.writeHead(200, { 'Content-Type': 'application/xml' })
+        res.end(
+          `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><Bucket>${xmlEscape(bucket)}</Bucket><Key>${xmlEscape(key)}</Key><ETag>${xmlEscape(etag)}</ETag></CompleteMultipartUploadResult>`,
+        )
+        return
+      }
+      const etag = `"${body.md5.toString('hex')}"`
+      store(bucket, key, [body], etag)
+      res.writeHead(200, { ETag: etag })
       res.end()
       return
     }
     if (op === 'list') {
       listPage(res, bucket, url, objects ?? new Map())
+      return
+    }
+    const filePath = files.get(bucket)?.get(key)
+    if (filePath && !objects?.has(key)) {
+      serveFile(req, res, filePath)
       return
     }
     const object = objects?.get(key)
@@ -183,6 +270,17 @@ export async function startMockS3Server({
     res.end(object)
   }
 
+  function store(bucket: string, key: string, parts: Body[], etag: string) {
+    if (discardUploads) {
+      const size = parts.reduce((n, p) => n + p.size, 0)
+      discarded.push({ bucket, key, size, etag })
+      return
+    }
+    const target = buckets.get(bucket) ?? new Map<string, Buffer>()
+    buckets.set(bucket, target)
+    target.set(key, Buffer.concat(parts.map((p) => p.bytes ?? Buffer.alloc(0))))
+  }
+
   const httpServer = createServer((req, res) => {
     handle(req, res).catch((error) => {
       res.writeHead(500)
@@ -197,6 +295,8 @@ export async function startMockS3Server({
   const server: MockS3Server = {
     endpoint: `http://127.0.0.1:${port}`,
     buckets,
+    files,
+    discarded,
     requests,
     revoke(accessKeyId, op) {
       revoked.add(`${accessKeyId}:${op}`)
@@ -208,4 +308,38 @@ export async function startMockS3Server({
       }),
   }
   return server
+}
+
+/** GetObject of an object on disk, streamed, honouring a single byte range. */
+function serveFile(req: IncomingMessage, res: ServerResponse, path: string) {
+  const { size } = statSync(path)
+  const headers = {
+    'Content-Type': 'application/octet-stream',
+    'Last-Modified': LAST_MODIFIED.toUTCString(),
+  }
+  const ranged =
+    req.headers.range && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range)
+  let start = 0
+  let end = size - 1
+  if (ranged) {
+    start = Number(ranged[1])
+    end = Math.min(ranged[2] === '' ? size - 1 : Number(ranged[2]), size - 1)
+    if (start >= size) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` })
+      res.end()
+      return
+    }
+    res.writeHead(206, {
+      ...headers,
+      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${start}-${end}/${size}`,
+    })
+  } else {
+    res.writeHead(200, { ...headers, 'Content-Length': size })
+  }
+  if (size === 0) {
+    res.end()
+    return
+  }
+  createReadStream(path, { start, end }).pipe(res)
 }

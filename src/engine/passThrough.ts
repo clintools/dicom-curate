@@ -211,7 +211,8 @@ export async function passThroughFile({
   const startTime = performance.now()
   const { name, size, path } = fileInfo
 
-  const { file, mtime } = await readInputFile(fileInfo)
+  // Streamed: a pass-through file is never resident whole.
+  const { file, mtime } = await readInputFile(fileInfo, { stream: true })
 
   const unchangedSource = await checkUnchangedSource({
     file,
