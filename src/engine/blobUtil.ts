@@ -95,6 +95,88 @@ export class LazyFileBlob extends Blob {
 }
 
 /**
+ * Lazy Blob whose bytes come from a source opened afresh by each `stream()`,
+ * such as a GET of a remote object, so the whole file is never resident.
+ * Extends the native `Blob` for the same reasons as LazyFileBlob: undici's
+ * fetch takes it as a body, reading it through `stream()`, with `size` as
+ * its Content-Length.
+ */
+export class LazyStreamBlob extends Blob {
+  declare readonly size: number
+
+  constructor(
+    private readonly open: () => Promise<ReadableStream<Uint8Array>>,
+    size: number,
+    type = 'application/octet-stream',
+  ) {
+    super([], { type })
+    Object.defineProperty(this, 'size', { value: size, configurable: true })
+  }
+
+  /**
+   * A new stream of the bytes. It errors if they do not come to `size`, so a
+   * source that changed, or was compressed, fails the read instead of
+   * writing bytes the size and hash do not describe.
+   */
+  override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const { open, size } = this
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let received = 0
+    return new ReadableStream<Uint8Array<ArrayBuffer>>({
+      async pull(controller) {
+        reader ??= (await open()).getReader()
+        const { done, value } = await reader.read()
+        if (done) {
+          if (received !== size) {
+            controller.error(
+              new Error(
+                `Read ${received} bytes of a ${size}-byte source: it changed while it was read`,
+              ),
+            )
+          } else {
+            controller.close()
+          }
+          return
+        }
+        received += value.byteLength
+        if (received > size) {
+          await reader.cancel()
+          controller.error(
+            new Error(
+              `Read over ${size} bytes of a ${size}-byte source: it changed while it was read`,
+            ),
+          )
+          return
+        }
+        controller.enqueue(value as Uint8Array<ArrayBuffer>)
+      },
+      cancel(reason) {
+        return reader?.cancel(reason)
+      },
+    })
+  }
+
+  override async arrayBuffer(): Promise<ArrayBuffer> {
+    const chunks: Uint8Array[] = []
+    for await (const chunk of readableStreamToAsyncIterable(this.stream())) {
+      chunks.push(chunk)
+    }
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0))
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out.buffer as ArrayBuffer
+  }
+
+  /** Not supported: the native slice would read the empty underlying Blob. */
+  override slice(): Blob {
+    throw new Error('LazyStreamBlob cannot be sliced')
+  }
+}
+
+/**
  * Lazy composite Blob: an in-memory DICOM header buffer followed by a lazy
  * file Blob (pixel data). Avoids loading pixel data into memory when only the
  * DICOM header has changed. Like `LazyFileBlob`, extends native `Blob` so

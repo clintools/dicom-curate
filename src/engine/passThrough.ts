@@ -1,4 +1,4 @@
-import { readInputFile } from './readInput'
+import { isNode, readInputFile } from './readInput'
 import type { TFileInfo, THashMethod, TOutputTarget } from './types'
 import { checkUnchangedSource, hashSourceFile } from './unchanged'
 import { type TUploadFn, writeOutput } from './writeOutput'
@@ -196,22 +196,52 @@ export type TPassThroughArgs = {
  * source, or the output at its target path, unchanged. The output's hash is the
  * source's, so the file is read once for hashing and once for writing.
  */
-export async function passThroughFile({
-  fileInfo,
-  outputTarget,
-  write,
-  targetPath,
-  hashMethod,
-  hashPartSize,
-  previousSourceFileInfo,
-  previousMappedFileInfo,
-  uploader,
-  signal,
-}: TPassThroughArgs): Promise<TPassthroughResults> {
+export async function passThroughFile(
+  args: TPassThroughArgs,
+): Promise<TPassthroughResults> {
   const startTime = performance.now()
-  const { name, size, path } = fileInfo
+  const { fileInfo, outputTarget, write } = args
+  // Streamed, so a pass-through file is never resident whole, except:
+  // - to an HTTP output in a browser. Its fetch sends a Blob's own bytes, not
+  //   its stream(), so a lazy Blob would upload empty; and a browser can
+  //   rarely stream a request body (not over HTTP/1.1).
+  // - when a written file has no output, so is returned as mappedBlob: a
+  //   lazy Blob would cross postMessage empty.
+  const hasOutput = Boolean(
+    outputTarget?.directory ||
+      outputTarget?.http ||
+      outputTarget?.s3 ||
+      outputTarget?.custom,
+  )
+  const opened = await readInputFile(fileInfo, {
+    stream: (hasOutput || !write) && !(outputTarget?.http && !isNode()),
+  })
 
-  const { file, mtime } = await readInputFile(fileInfo)
+  try {
+    return await copyOpenedFile(args, opened, startTime)
+  } finally {
+    // Closes a streamed S3 file's client and its sockets.
+    opened.dispose?.()
+  }
+}
+
+async function copyOpenedFile(
+  {
+    fileInfo,
+    outputTarget,
+    write,
+    targetPath,
+    hashMethod,
+    hashPartSize,
+    previousSourceFileInfo,
+    previousMappedFileInfo,
+    uploader,
+    signal,
+  }: TPassThroughArgs,
+  { file, mtime }: { file: Blob; mtime?: string },
+  startTime: number,
+): Promise<TPassthroughResults> {
+  const { name, size, path } = fileInfo
 
   const unchangedSource = await checkUnchangedSource({
     file,

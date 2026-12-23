@@ -79,10 +79,16 @@ export async function writeOutput(
       // Write via stream() rather than write(modifiedBlob): LazyCompositeBlob
       // keeps an empty native Blob body and exposes its bytes only through the
       // overridden stream(), which write(blob) bypasses (yielding 0-byte files).
-      for await (const chunk of readableStreamToAsyncIterable(
-        modifiedBlob.stream(),
-      )) {
-        await writable.write(chunk as unknown as Uint8Array<ArrayBuffer>)
+      try {
+        for await (const chunk of readableStreamToAsyncIterable(
+          modifiedBlob.stream(),
+        )) {
+          await writable.write(chunk as unknown as Uint8Array<ArrayBuffer>)
+        }
+      } catch (error) {
+        // A streamed source can fail mid-file: leave the file as it was.
+        await writable.abort().catch(() => {})
+        throw error
       }
       await writable.close()
     }
@@ -116,12 +122,18 @@ export async function writeOutput(
     const { createWriteStream } = await import('node:fs')
     const { pipeline } = await import('node:stream/promises')
     const { Readable } = await import('node:stream')
-    await pipeline(
-      Readable.fromWeb(
-        modifiedBlob.stream() as import('stream/web').ReadableStream,
-      ),
-      createWriteStream(fullFilePath),
-    )
+    try {
+      await pipeline(
+        Readable.fromWeb(
+          modifiedBlob.stream() as import('stream/web').ReadableStream,
+        ),
+        createWriteStream(fullFilePath),
+      )
+    } catch (error) {
+      // A streamed source can fail mid-file: leave no partial file behind.
+      await fs.rm(fullFilePath, { force: true })
+      throw error
+    }
   } else if (
     !outputTarget?.http &&
     !outputTarget?.s3 &&

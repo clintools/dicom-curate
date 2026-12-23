@@ -167,8 +167,10 @@ describe('S3 routing', () => {
     )
 
     const gets = getsByKey(s3)
-    // Taken by the glob: only the pass-through's own download.
-    expect(gets.get(CLIP)?.every((range) => range === 'whole')).toBe(true)
+    // Taken by the glob, with no signature read: only the pass-through's own
+    // reads, its first byte for the metadata, then a stream to hash and one
+    // to write.
+    expect(gets.get(CLIP)).toEqual(['bytes=0-0', 'whole', 'whole'])
     // Neither transform takes it, so only its signature is read.
     expect(gets.get(NOTES)).toEqual(['bytes=128-131'])
   })
