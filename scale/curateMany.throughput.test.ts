@@ -2,6 +2,13 @@
  * A/B throughput: head's `curateMany` timed against base's on the same runner,
  * so runner speed cancels out. Defaults to A/A on `dist/esm`; CI points
  * THROUGHPUT_BASE_DIST at a build of the PR's base.
+ *
+ * Node-path and S3 input. The S3 workloads read from a local S3 stand-in in
+ * this process, which both builds share alike. Their file counts are smaller:
+ * each file is a loopback request served on the test's own CPU, and opens a
+ * connection of its own (readInputFile builds an S3 client per file and never
+ * destroys it), so 10 runs of thousands of files exhaust the ephemeral ports
+ * (EADDRNOTAVAIL).
  */
 import { appendFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -14,10 +21,12 @@ import {
   filterProgressChatter,
   integrationOptions,
   integrationSpec,
+  listFilesRecursive,
   runQuietly,
   useWorkspaces,
   writeImages,
 } from '../testutils/integrationHarness'
+import { type MockS3Server, startMockS3Server } from '../testutils/mockS3Server'
 import { VALID_CT_IMAGE } from '../testutils/synthFixtures'
 
 type CurateMany = typeof curateMany
@@ -44,15 +53,20 @@ function envNumber(name: string, fallback: number): number {
 
 type Workload = {
   name: string
+  /** Where the run reads its files: the input directory, or an S3 bucket of them. */
+  input: 'path' | 's3'
   count: number
   image: ValidImageSpec
   spec: OrganizeOptions['curationSpec']
 }
 
+const INPUT_BUCKET = 'throughput-input'
+
 const WORKLOADS: Workload[] = [
   // Dispatch and worker overhead dominate.
   {
     name: 'small-20k',
+    input: 'path',
     count: 20_000,
     image: VALID_CT_IMAGE,
     spec: integrationSpec(),
@@ -60,11 +74,67 @@ const WORKLOADS: Workload[] = [
   // Per-file parse, PS3.15 de-identification and write dominate.
   {
     name: 'deid-500',
+    input: 'path',
     count: 500,
     image: { ...VALID_CT_IMAGE, targetSizeKb: 1024 },
     spec: ps315SmokeSpec(),
   },
+  // As small-20k, over S3: listing, per-file GETs and credentials dominate.
+  {
+    name: 's3-small-1k',
+    input: 's3',
+    count: 1_000,
+    image: VALID_CT_IMAGE,
+    spec: integrationSpec(),
+  },
+  // As deid-500, over S3: each file is downloaded whole before curation.
+  {
+    name: 's3-deid-200',
+    input: 's3',
+    count: 200,
+    image: { ...VALID_CT_IMAGE, targetSizeKb: 1024 },
+    spec: ps315SmokeSpec(),
+  },
 ]
+
+/**
+ * Seeds a bucket with the files under `inputDir`, keyed as a scan of it names
+ * them (`input/...`), so the specs' inputPathPattern holds for both inputs.
+ */
+function seedBucket(server: MockS3Server, inputDir: string): void {
+  // Served from disk, as the path workloads read them, not held in memory.
+  const objects = new Map<string, string>()
+  for (const rel of listFilesRecursive(inputDir)) {
+    objects.set(`input/${rel}`, join(inputDir, rel))
+  }
+  server.files.set(INPUT_BUCKET, objects)
+}
+
+function runOptions(
+  workload: Workload,
+  inputDir: string,
+  runDir: string,
+  server: MockS3Server | undefined,
+): OrganizeOptions {
+  const options = { workerCount: 4, skipCollectingMappings: true }
+  if (workload.input === 'path') {
+    return integrationOptions(inputDir, runDir, workload.spec, options)
+  }
+  if (!server) throw new Error(`${workload.name} needs the S3 stand-in`)
+  return {
+    inputType: 's3',
+    inputS3Bucket: {
+      bucketName: INPUT_BUCKET,
+      region: 'us-east-1',
+      endpoint: server.endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'throughput', secretAccessKey: 'secret' },
+    },
+    outputDirectory: runDir,
+    curationSpec: workload.spec,
+    ...options,
+  }
+}
 
 async function loadCurateMany(dist: string): Promise<CurateMany> {
   const url = pathToFileURL(resolve(dist, 'index.js')).href
@@ -98,6 +168,12 @@ describe('curateMany throughput, head against base', () => {
   let base: CurateMany
   let head: CurateMany
   let restoreConsoleLog: (() => void) | undefined
+  let server: MockS3Server | undefined
+
+  afterEach(async () => {
+    await server?.close()
+    server = undefined
+  })
 
   beforeAll(async () => {
     restoreConsoleLog = filterProgressChatter()
@@ -128,6 +204,10 @@ describe('curateMany throughput, head against base', () => {
     it(`${workload.name}: head is within ±${THRESHOLD_PCT}% of base`, async () => {
       const { inputDir, outputDir } = workspace()
       await writeImages(inputDir, workload.count, workload.image)
+      if (workload.input === 's3') {
+        server = await startMockS3Server()
+        seedBucket(server, inputDir)
+      }
       const runDir = join(outputDir, 'run')
 
       async function timeRun(build: 'base' | 'head'): Promise<number> {
@@ -137,10 +217,7 @@ describe('curateMany throughput, head against base', () => {
         // Base runs head's options and spec: the check assumes both builds accept
         // the same contract, else a change reads as errors or skewed timings.
         const { done, errorCount } = await runQuietly(
-          integrationOptions(inputDir, runDir, workload.spec, {
-            workerCount: 4,
-            skipCollectingMappings: true,
-          }),
+          runOptions(workload, inputDir, runDir, server),
           { base, head }[build],
         )
         const ms = performance.now() - start
