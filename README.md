@@ -486,7 +486,7 @@ const options: OrganizeOptions = {
 }
 ```
 
-`targetPath` gives a pass-through file's output path, relative to the output root. It is either a `{ template }` with `{path}` and `{name}` placeholders, or a function returning the rule. Without it, a file keeps its input path, so for a de-identified run, give pass-through a `targetPath` that leaves out identifying path segments. If a rule throws or returns an empty path, that file fails and the run continues.
+`targetPath` gives a pass-through file's output path, relative to the output root. It is either a `{ template }` with `{path}` and `{name}` placeholders, or a function returning the rule. Without it, a file keeps its input path, so for a de-identified run, give pass-through a `targetPath` that leaves out identifying path segments. `{path}` is the file's directory and `{name}` its file name; for S3 they come from the object key, and for HTTP from the URL's path. If a rule throws, or gives an empty path or one that would leave the output root (a `.` or `..` segment, a backslash or `:`, or a trailing `/`), that file fails and the run continues. A leading `/` is dropped, so the path stays under the output root.
 
 Pass-through files share the DICOM files' scan, workers, resume through `fileInfoIndex`, hashing, outputs and progress messages. A pass-through result has `transform: 'passthrough'`, and none of `sourceInstanceUID`, `mappings` or `quarantine`. DICOM results have no `transform`. Narrow on it before reading DICOM fields:
 

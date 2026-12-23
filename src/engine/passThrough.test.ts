@@ -10,9 +10,11 @@ import { join } from 'node:path'
 import {
   OUTPUT_DIRECTORY_ERROR,
   passThroughFile,
+  safeTargetPath,
   TARGET_PATH_RULE_ERROR,
   type TPassThroughArgs,
   targetPathFunction,
+  targetPathInput,
 } from './passThrough'
 import type { TFileInfo } from './types'
 
@@ -52,6 +54,73 @@ describe('targetPathFunction', () => {
     expect(() => targetPathFunction({ factorySource: '() => 42' })).toThrow(
       'must return a function',
     )
+  })
+})
+
+describe('safeTargetPath', () => {
+  it('keeps a relative path', () => {
+    expect(safeTargetPath('a/b/c.txt')).toBe('a/b/c.txt')
+  })
+
+  it('keeps a leading or doubled slash under the root', () => {
+    expect(safeTargetPath('/c.txt')).toBe('c.txt')
+    expect(safeTargetPath('/etc//cron.d/job')).toBe('etc/cron.d/job')
+  })
+
+  it.each([
+    'a/../../b.txt',
+    '..',
+    './c.txt',
+    'a\\..\\b.txt',
+    'C:/Windows/x.txt',
+    'a/b/',
+    '',
+    '/',
+  ])('rejects %j', (target) => {
+    expect(safeTargetPath(target)).toBeUndefined()
+  })
+})
+
+describe('targetPathInput', () => {
+  it('keeps a scanned file its directory and name', () => {
+    expect(
+      targetPathInput({
+        path: 'root/sub',
+        name: 'a.txt',
+        size: 1,
+        kind: 'path',
+        fullPath: '/x/root/sub/a.txt',
+      }),
+    ).toEqual({ path: 'root/sub', name: 'a.txt' })
+  })
+
+  it('splits an S3 key', () => {
+    const key = 'input/sub/notes.txt'
+    expect(
+      targetPathInput({
+        path: key,
+        name: key,
+        size: 1,
+        kind: 's3',
+        objectKey: key,
+      }),
+    ).toEqual({ path: 'input/sub', name: 'notes.txt' })
+    expect(
+      targetPathInput({
+        path: 'n.txt',
+        name: 'n.txt',
+        size: 1,
+        kind: 's3',
+        objectKey: 'n.txt',
+      }),
+    ).toEqual({ path: '', name: 'n.txt' })
+  })
+
+  it("splits an HTTP URL's decoded path", () => {
+    const url = 'https://example.com/data/my%20notes.txt?sig=1'
+    expect(
+      targetPathInput({ path: url, name: url, size: -1, kind: 'http', url }),
+    ).toEqual({ path: 'data', name: 'my notes.txt' })
   })
 })
 
@@ -123,6 +192,23 @@ describe('passThroughFile', () => {
   it('writes to the path the rule gives', async () => {
     await run({ targetPath: targetPathFunction({ template: 'x/{name}' }) })
     expect(readFileSync(join(outputDir, 'x', 'notes.txt'))).toEqual(BYTES)
+  })
+
+  it.each([
+    ['../escaped.txt'],
+    ['/abs/../../escaped.txt'],
+  ])('writes nothing outside the output for %j', async (template) => {
+    const result = await run({ targetPath: targetPathFunction({ template }) })
+    expect(result.errors).toEqual([TARGET_PATH_RULE_ERROR])
+    expect(result).not.toHaveProperty('outputFilePath')
+    expect(() => readFileSync(join(root, 'escaped.txt'))).toThrow()
+  })
+
+  it('writes a file at the input root under the output', async () => {
+    fileInfo = { ...fileInfo, path: '' }
+    const result = await run()
+    expect(result.outputFilePath).toBe('notes.txt')
+    expect(readFileSync(join(outputDir, 'notes.txt'))).toEqual(BYTES)
   })
 
   it('fails the file, without its path, when the rule throws', async () => {

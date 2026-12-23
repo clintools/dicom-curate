@@ -39,15 +39,81 @@ export type TSerializedTargetPathRule =
 export const DEFAULT_TARGET_PATH_TEMPLATE = '{path}/{name}'
 
 /**
- * Error for a file whose target path rule threw or returned no path. Fixed
- * text: errors reach the server-bound log, which must not carry input paths.
+ * Error for a file whose target path rule threw, or gave no path inside the
+ * output root. Fixed text: errors reach the server-bound log, which must not
+ * carry input paths.
  */
 export const TARGET_PATH_RULE_ERROR =
-  'The target path rule threw or returned no path: file not written'
+  'The target path rule threw or gave no path inside the output: file not written'
 
 /** Upload error for a file whose output directory could not be created. */
 export const OUTPUT_DIRECTORY_ERROR =
   'Could not create the output directory: file not written'
+
+/**
+ * The input path of a file as a target path rule sees it. A scanned file keeps
+ * its directory and name; an S3 key, or the path of an HTTP URL, is split at
+ * its last `/`.
+ */
+export function targetPathInput(fileInfo: TFileInfo): TTargetPathInput {
+  let fullPath: string
+  if (fileInfo.kind === 's3') {
+    fullPath = fileInfo.objectKey
+  } else if (fileInfo.kind === 'http') {
+    fullPath = urlPath(fileInfo.url)
+  } else {
+    return { path: fileInfo.path, name: fileInfo.name }
+  }
+  const slash = fullPath.lastIndexOf('/')
+  return {
+    path: fullPath.slice(0, slash === -1 ? 0 : slash).replace(/^\/+/, ''),
+    name: fullPath.slice(slash + 1),
+  }
+}
+
+function urlPath(url: string): string {
+  let pathname: string
+  try {
+    pathname = new URL(url).pathname
+  } catch {
+    return url
+  }
+  return pathname
+    .split('/')
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    })
+    .join('/')
+}
+
+/**
+ * A target path made relative to the output root, or undefined if it would
+ * leave the root or names no file: it has a `.` or `..` segment, a backslash
+ * or `:` (a Windows separator or drive), or ends in `/`. Empty segments are
+ * dropped, so a leading `/` (as `{path}/{name}` gives for a file at the input
+ * root) stays under the root.
+ */
+export function safeTargetPath(targetPath: string): string | undefined {
+  if (targetPath.endsWith('/')) return undefined
+  const segments = targetPath.split('/').filter((segment) => segment !== '')
+  if (
+    segments.length === 0 ||
+    segments.some(
+      (segment) =>
+        segment === '.' ||
+        segment === '..' ||
+        segment.includes('\\') ||
+        segment.includes(':'),
+    )
+  ) {
+    return undefined
+  }
+  return segments.join('/')
+}
 
 const compiledRules = new Map<string, (file: TTargetPathInput) => string>()
 
@@ -179,11 +245,12 @@ export async function passThroughFile({
 
   let outputFilePath: string | undefined
   try {
-    outputFilePath = targetPath({ path, name })
+    const target = targetPath(targetPathInput(fileInfo))
+    if (typeof target === 'string') outputFilePath = safeTargetPath(target)
   } catch (error) {
     console.warn('[dicom-curate] The target path rule threw:', error)
   }
-  if (typeof outputFilePath !== 'string' || outputFilePath === '') {
+  if (outputFilePath === undefined) {
     // No mtime or hash: copied into fileInfoIndex, they would skip the file
     // as unchanged once the rule gives it a path.
     return {
