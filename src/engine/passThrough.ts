@@ -92,23 +92,17 @@ function urlPath(url: string): string {
 
 /**
  * A target path made relative to the output root, or undefined if it would
- * leave the root or names no file: it has a `.` or `..` segment, a backslash
- * or `:` (a Windows separator or drive), or ends in `/`. Empty segments are
- * dropped, so a leading `/` (as `{path}/{name}` gives for a file at the input
- * root) stays under the root.
+ * leave the root or names no file: it has a `.` or `..` segment, or ends in
+ * `/`. Empty segments are dropped, so a leading `/` (as `{path}/{name}` gives
+ * for a file at the input root) stays under the root. A directory output also
+ * checks the path it resolves to, by its platform's rules (see writeOutput).
  */
 export function safeTargetPath(targetPath: string): string | undefined {
   if (targetPath.endsWith('/')) return undefined
   const segments = targetPath.split('/').filter((segment) => segment !== '')
   if (
     segments.length === 0 ||
-    segments.some(
-      (segment) =>
-        segment === '.' ||
-        segment === '..' ||
-        segment.includes('\\') ||
-        segment.includes(':'),
-    )
+    segments.some((segment) => segment === '.' || segment === '..')
   ) {
     return undefined
   }

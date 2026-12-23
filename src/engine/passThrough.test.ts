@@ -62,6 +62,13 @@ describe('safeTargetPath', () => {
     expect(safeTargetPath('a/b/c.txt')).toBe('a/b/c.txt')
   })
 
+  it('keeps names a POSIX path or S3 key allows', () => {
+    expect(safeTargetPath('logs/2026-01-01T10:00:00.json')).toBe(
+      'logs/2026-01-01T10:00:00.json',
+    )
+    expect(safeTargetPath('a/b\\c.txt')).toBe('a/b\\c.txt')
+  })
+
   it('keeps a leading or doubled slash under the root', () => {
     expect(safeTargetPath('/c.txt')).toBe('c.txt')
     expect(safeTargetPath('/etc//cron.d/job')).toBe('etc/cron.d/job')
@@ -71,8 +78,6 @@ describe('safeTargetPath', () => {
     'a/../../b.txt',
     '..',
     './c.txt',
-    'a\\..\\b.txt',
-    'C:/Windows/x.txt',
     'a/b/',
     '',
     '/',
@@ -202,6 +207,14 @@ describe('passThroughFile', () => {
     expect(result.errors).toEqual([TARGET_PATH_RULE_ERROR])
     expect(result).not.toHaveProperty('outputFilePath')
     expect(() => readFileSync(join(root, 'escaped.txt'))).toThrow()
+  })
+
+  it('writes a file whose name has a colon', async () => {
+    const result = await run({
+      targetPath: targetPathFunction({ template: 'logs/10:00.txt' }),
+    })
+    expect(result.errors).toEqual([])
+    expect(readFileSync(join(outputDir, 'logs', '10:00.txt'))).toEqual(BYTES)
   })
 
   it('writes a file at the input root under the output', async () => {
