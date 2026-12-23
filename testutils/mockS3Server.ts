@@ -33,7 +33,7 @@ export type MockS3Server = {
   buckets: Map<string, Map<string, Buffer>>
   /**
    * Objects served from files on disk, never held in memory: bucket -> key ->
-   * path. GetObject only: they are not listed.
+   * path. Listed, without an ETag.
    */
   files: Map<string, Map<string, string>>
   /**
@@ -123,14 +123,20 @@ export async function startMockS3Server({
   ) {
     const prefix = url.searchParams.get('prefix') ?? ''
     const start = Number(url.searchParams.get('continuation-token') ?? '0')
-    const keys = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort()
+    const onDisk = files.get(bucket) ?? new Map<string, string>()
+    const keys = [...new Set([...objects.keys(), ...onDisk.keys()])]
+      .filter((k) => k.startsWith(prefix))
+      .sort()
     const page = keys.slice(start, start + pageSize)
     const next = start + pageSize < keys.length ? start + pageSize : undefined
 
     const contents = page
       .map((key) => {
-        const object = objects.get(key)!
-        return `<Contents><Key>${xmlEscape(key)}</Key><LastModified>${LAST_MODIFIED.toISOString()}</LastModified><ETag>${etagOf(object)}</ETag><Size>${object.length}</Size><StorageClass>STANDARD</StorageClass></Contents>`
+        const object = objects.get(key)
+        // A file's ETag would need a read of it: listed without one.
+        const etag = object ? `<ETag>${etagOf(object)}</ETag>` : ''
+        const size = object?.length ?? statSync(onDisk.get(key)!).size
+        return `<Contents><Key>${xmlEscape(key)}</Key><LastModified>${LAST_MODIFIED.toISOString()}</LastModified>${etag}<Size>${size}</Size><StorageClass>STANDARD</StorageClass></Contents>`
       })
       .join('')
     const body = `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${xmlEscape(bucket)}</Name><Prefix>${xmlEscape(prefix)}</Prefix><KeyCount>${page.length}</KeyCount><MaxKeys>${pageSize}</MaxKeys><IsTruncated>${next !== undefined}</IsTruncated>${contents}${next !== undefined ? `<NextContinuationToken>${next}</NextContinuationToken>` : ''}</ListBucketResult>`
