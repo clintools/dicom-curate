@@ -5,10 +5,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import {
   type MockS3Server,
   startMockS3Server,
@@ -361,10 +362,14 @@ describe('passThroughFile streaming', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  /** An HTTP server serving BIG at GET, and keeping what each PUT sent. */
-  async function httpServer() {
+  /**
+   * An HTTP server serving BIG at GET, gzipped if `gzip` whatever the client
+   * accepts, and keeping what each PUT sent.
+   */
+  async function httpServer({ gzip = false } = {}) {
     const puts: { url: string; bytes: Buffer; length?: string }[] = []
     const gets: string[] = []
+    const getHeaders: IncomingHttpHeaders[] = []
     http = createServer(async (req, res) => {
       if (req.method === 'PUT') {
         const chunks: Buffer[] = []
@@ -379,15 +384,19 @@ describe('passThroughFile streaming', () => {
         return
       }
       gets.push(req.url ?? '')
+      getHeaders.push(req.headers)
+      const body = gzip ? gzipSync(BIG) : BIG
       res.writeHead(200, {
-        'Content-Length': BIG.length,
+        'Content-Length': body.length,
+        ETag: '"big-v1"',
         'Last-Modified': new Date('2026-02-01T00:00:00Z').toUTCString(),
+        ...(gzip && { 'Content-Encoding': 'gzip' }),
       })
-      res.end(BIG)
+      res.end(body)
     })
     await new Promise<void>((resolve) => http!.listen(0, '127.0.0.1', resolve))
     const { port } = http.address() as AddressInfo
-    return { url: `http://127.0.0.1:${port}`, puts, gets }
+    return { url: `http://127.0.0.1:${port}`, puts, gets, getHeaders }
   }
 
   it('streams an S3 object through, with its size and mtime from a 1-byte GET', async () => {
@@ -450,5 +459,113 @@ describe('passThroughFile streaming', () => {
     expect(puts[0].bytes.equals(BIG)).toBe(true)
     // A first GET for the length, then one to hash and one to upload.
     expect(gets).toHaveLength(3)
+  })
+
+  function s3FileInfo(): TFileInfo {
+    return {
+      kind: 's3',
+      objectKey: 'a/big.bin',
+      path: 'a/big.bin',
+      name: 'a/big.bin',
+      size: BIG.length,
+      bucketOptions: {
+        bucketName: 'in',
+        region: 'us-east-1',
+        endpoint: server!.endpoint,
+        forcePathStyle: true,
+        credentials: { accessKeyId: 'K', secretAccessKey: 'S' },
+      },
+    }
+  }
+
+  it('fails an S3 object replaced after its first GET, writing nothing', async () => {
+    server = await startMockS3Server()
+    const objects = new Map([['a/big.bin', BIG]])
+    server.buckets.set('in', objects)
+    // Replaced once the first GET has seen version one.
+    server.onRequest = (record) => {
+      if (record.op === 'get' && record.range === undefined) {
+        objects.set('a/big.bin', Buffer.from('version two'))
+      }
+    }
+    const outputDir = join(root, 'out')
+
+    await expect(
+      passThroughFile({
+        fileInfo: s3FileInfo(),
+        outputTarget: { directory: outputDir },
+        write: true,
+        targetPath: targetPathFunction(undefined),
+      }),
+    ).rejects.toThrow()
+    expect(() => readFileSync(join(outputDir, 'a', 'big.bin'))).toThrow()
+  })
+
+  it('returns the bytes of an S3 object as mappedBlob when there is no output', async () => {
+    server = await startMockS3Server()
+    server.buckets.set('in', new Map([['a/big.bin', BIG]]))
+
+    const result = await passThroughFile({
+      fileInfo: s3FileInfo(),
+      outputTarget: {},
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+
+    expect(result.mappedBlob?.size).toBe(BIG.length)
+    // A plain Blob, whose bytes survive postMessage.
+    const copy = structuredClone(result.mappedBlob!)
+    expect(Buffer.from(await copy.arrayBuffer()).equals(BIG)).toBe(true)
+  })
+
+  it('pins later HTTP GETs to the version the first saw, uncompressed', async () => {
+    const { url, getHeaders } = await httpServer()
+
+    await passThroughFile({
+      fileInfo: {
+        kind: 'http',
+        url: `${url}/source/big.bin`,
+        path: '',
+        name: '',
+        size: -1,
+      },
+      outputTarget: { http: { url: `${url}/upload` } },
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+
+    expect(getHeaders.map((h) => h['accept-encoding'])).toEqual([
+      'identity',
+      'identity',
+      'identity',
+    ])
+    expect(getHeaders.map((h) => h['if-match'])).toEqual([
+      undefined,
+      '"big-v1"',
+      '"big-v1"',
+    ])
+  })
+
+  it('reads a compressed HTTP response whole, uploading its decoded bytes', async () => {
+    const { url, puts, gets } = await httpServer({ gzip: true })
+
+    const result = await passThroughFile({
+      fileInfo: {
+        kind: 'http',
+        url: `${url}/source/big.bin`,
+        path: '',
+        name: '',
+        size: -1,
+      },
+      outputTarget: { http: { url: `${url}/upload` } },
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+
+    expect(result.uploadErrors).toBeUndefined()
+    expect(puts[0].length).toBe(String(BIG.length))
+    expect(puts[0].bytes.equals(BIG)).toBe(true)
+    // The first GET, then the whole read.
+    expect(gets).toHaveLength(2)
   })
 })

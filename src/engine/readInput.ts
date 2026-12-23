@@ -2,12 +2,24 @@ import { LazyFileBlob, LazyStreamBlob } from './blobUtil'
 import { loadS3Client } from './s3Client'
 import type { TFileInfo } from './types'
 
+/** Whether this runs in Node rather than a browser. */
+export function isNode(): boolean {
+  return typeof process !== 'undefined' && !!process.versions?.node
+}
+
 /**
  * Open an input file as a Blob, with its modification time when the source
  * gives one. Path inputs are streamed on demand. S3 and HTTP inputs are read
  * whole, unless `stream` is set: then each read of the Blob streams a new
  * GET, so the file is never resident whole. DICOM curation reads its file
  * three times, so it keeps the one download.
+ *
+ * Every GET after the first must return the version the first saw (S3
+ * IfMatch; HTTP If-Match or If-Unmodified-Since), so a file replaced mid-run
+ * fails rather than being hashed from one version and written from another.
+ * HTTP inputs stream only in Node: a browser cannot ask for an uncompressed
+ * response, nor always see whether one was compressed, so the size the first
+ * GET gives may not be the size of the bytes a stream yields.
  */
 export async function readInputFile(
   fileInfo: TFileInfo,
@@ -15,7 +27,10 @@ export async function readInputFile(
 ): Promise<{ file: Blob; mtime?: string }> {
   let mtime: string | undefined
 
-  if (stream && (fileInfo.kind === 's3' || fileInfo.kind === 'http')) {
+  if (
+    stream &&
+    (fileInfo.kind === 's3' || (fileInfo.kind === 'http' && isNode()))
+  ) {
     const streamed =
       fileInfo.kind === 's3'
         ? await streamS3Object(fileInfo)
@@ -163,12 +178,13 @@ async function streamS3Object(
     endpoint: bucketOptions.endpoint,
     forcePathStyle: bucketOptions.forcePathStyle,
   })
-  const get = (range?: string) =>
+  const get = (range?: string, ifMatch?: string) =>
     client.send(
       new s3.GetObjectCommand({
         Bucket: bucketOptions.bucketName,
         Key: objectKey,
         Range: range,
+        IfMatch: ifMatch,
       }),
     )
 
@@ -181,7 +197,8 @@ async function streamS3Object(
     : undefined
 
   const file = new LazyStreamBlob(async () => {
-    const response = await get()
+    // Pinned to the version the first GET saw: a 412 fails the file.
+    const response = await get(undefined, head.ETag)
     if (!response.Body) {
       throw new Error(
         `Failed to fetch s3://${bucketOptions.bucketName}/${objectKey}: No data returned`,
@@ -194,17 +211,25 @@ async function streamS3Object(
 
 /**
  * An HTTP file as a LazyStreamBlob, sized by the Content-Length of a first
- * GET whose body is discarded. Undefined when the server sends no length:
- * the file is then read whole.
+ * GET whose body is discarded. Asks for the bytes uncompressed. Undefined
+ * when the server sends no length, or compresses anyway: the file is then
+ * read whole.
  */
 async function streamHttpFile(
   fileInfo: Extract<TFileInfo, { kind: 'http' }>,
 ): Promise<TStreamed | undefined> {
   const headers: Record<string, string> = {}
   if (fileInfo.headers) Object.assign(headers, fileInfo.headers)
+  if (
+    !Object.keys(headers).some((h) => h.toLowerCase() === 'accept-encoding')
+  ) {
+    headers['Accept-Encoding'] = 'identity'
+  }
 
-  const get = async () => {
-    const resp = await fetch(fileInfo.url, { headers })
+  const get = async (extraHeaders: Record<string, string> = {}) => {
+    const resp = await fetch(fileInfo.url, {
+      headers: { ...headers, ...extraHeaders },
+    })
     if (!resp.ok) {
       await resp.body?.cancel()
       throw new Error(
@@ -216,15 +241,28 @@ async function streamHttpFile(
 
   const first = await get()
   const length = first.headers.get('content-length')
-  if (length === null || !first.body) {
+  const encoding = first.headers.get('content-encoding')
+  if (
+    length === null ||
+    !first.body ||
+    (encoding !== null && encoding.toLowerCase() !== 'identity')
+  ) {
     await first.body?.cancel()
     return undefined
   }
   await first.body.cancel()
   const lastModified = first.headers.get('last-modified')
+  const etag = first.headers.get('etag')
+  // If-Match takes only a strong ETag.
+  const pinned: Record<string, string> =
+    etag && !etag.startsWith('W/')
+      ? { 'If-Match': etag }
+      : lastModified
+        ? { 'If-Unmodified-Since': lastModified }
+        : {}
 
   const file = new LazyStreamBlob(async () => {
-    const resp = await get()
+    const resp = await get(pinned)
     if (!resp.body) throw new Error(`Failed to fetch ${fileInfo.url}: no body`)
     return resp.body
   }, Number(length))

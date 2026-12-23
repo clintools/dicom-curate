@@ -244,6 +244,14 @@ export async function startMockS3Server({
       ETag: etagOf(object),
       'Last-Modified': LAST_MODIFIED.toUTCString(),
     }
+    const ifMatch = req.headers['if-match']
+    if (ifMatch !== undefined && ifMatch !== headers.ETag) {
+      res.writeHead(412, { 'Content-Type': 'application/xml' })
+      res.end(
+        '<?xml version="1.0" encoding="UTF-8"?><Error><Code>PreconditionFailed</Code><Message>At least one of the pre-conditions you specified did not hold</Message></Error>',
+      )
+      return
+    }
     // Single ranges only, as the SDK sends them: `bytes=start-end`.
     const ranged = range && /^bytes=(\d+)-(\d*)$/.exec(range)
     if (ranged) {

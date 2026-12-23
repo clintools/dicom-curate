@@ -113,18 +113,42 @@ export class LazyStreamBlob extends Blob {
     Object.defineProperty(this, 'size', { value: size, configurable: true })
   }
 
+  /**
+   * A new stream of the bytes. It errors if they do not come to `size`, so a
+   * source that changed, or was compressed, fails the read instead of
+   * writing bytes the size and hash do not describe.
+   */
   override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
-    const { open } = this
+    const { open, size } = this
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let received = 0
     return new ReadableStream<Uint8Array<ArrayBuffer>>({
       async pull(controller) {
         reader ??= (await open()).getReader()
         const { done, value } = await reader.read()
         if (done) {
-          controller.close()
-        } else {
-          controller.enqueue(value as Uint8Array<ArrayBuffer>)
+          if (received !== size) {
+            controller.error(
+              new Error(
+                `Read ${received} bytes of a ${size}-byte source: it changed while it was read`,
+              ),
+            )
+          } else {
+            controller.close()
+          }
+          return
         }
+        received += value.byteLength
+        if (received > size) {
+          await reader.cancel()
+          controller.error(
+            new Error(
+              `Read over ${size} bytes of a ${size}-byte source: it changed while it was read`,
+            ),
+          )
+          return
+        }
+        controller.enqueue(value as Uint8Array<ArrayBuffer>)
       },
       cancel(reason) {
         return reader?.cancel(reason)

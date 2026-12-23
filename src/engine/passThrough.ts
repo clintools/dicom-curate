@@ -1,4 +1,4 @@
-import { readInputFile } from './readInput'
+import { isNode, readInputFile } from './readInput'
 import type { TFileInfo, THashMethod, TOutputTarget } from './types'
 import { checkUnchangedSource, hashSourceFile } from './unchanged'
 import { type TUploadFn, writeOutput } from './writeOutput'
@@ -144,10 +144,6 @@ export function targetPathFunction(
   return fn
 }
 
-function isNode(): boolean {
-  return typeof process !== 'undefined' && !!process.versions?.node
-}
-
 /** A pass-through file's result. It has no DICOM fields. */
 export type TPassthroughResults = {
   transform: typeof PASSTHROUGH_TRANSFORM
@@ -215,12 +211,20 @@ export async function passThroughFile({
   const startTime = performance.now()
   const { name, size, path } = fileInfo
 
-  // Streamed, so a pass-through file is never resident whole, except to an
-  // HTTP output in a browser. Its fetch sends a Blob's own bytes, not its
-  // stream(), so a lazy Blob would upload empty; and a browser can rarely
-  // stream a request body (not over HTTP/1.1).
+  // Streamed, so a pass-through file is never resident whole, except:
+  // - to an HTTP output in a browser. Its fetch sends a Blob's own bytes, not
+  //   its stream(), so a lazy Blob would upload empty; and a browser can
+  //   rarely stream a request body (not over HTTP/1.1).
+  // - when a written file has no output, so is returned as mappedBlob: a
+  //   lazy Blob would cross postMessage empty.
+  const hasOutput = Boolean(
+    outputTarget?.directory ||
+      outputTarget?.http ||
+      outputTarget?.s3 ||
+      outputTarget?.custom,
+  )
   const { file, mtime } = await readInputFile(fileInfo, {
-    stream: !(outputTarget?.http && !isNode()),
+    stream: (hasOutput || !write) && !(outputTarget?.http && !isNode()),
   })
 
   const unchangedSource = await checkUnchangedSource({
