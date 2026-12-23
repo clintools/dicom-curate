@@ -1,6 +1,7 @@
 import type { TNaturalData } from 'dcmjs'
 import type { SpecPart } from './composeSpecs'
 import type { Row, TColumnMappings, TMappedValues } from './csvMapping'
+import type { TPassthroughResults, TTargetPathRule } from './engine/passThrough'
 import type { TRunInput } from './engine/run'
 import type {
   TCustomUploader,
@@ -10,7 +11,36 @@ import type {
   TS3BucketOptions,
 } from './engine/types'
 
+export type {
+  TPassthroughResults,
+  TTargetPathInput,
+  TTargetPathRule,
+} from './engine/passThrough'
 export * from './engine/types'
+
+/**
+ * Takes the files whose path matches one of `globs` (picomatch syntax), matched
+ * like `excludedPathGlobs`: against the S3 key, or the path relative to the
+ * input root.
+ */
+export type TPathMatcher = { globs: string[] }
+
+/**
+ * What a run does to the files a matcher takes. A file goes to the first
+ * transform that takes it.
+ *
+ * - `dicom`: curates the file with `curationSpec`. Takes files with a DICOM
+ *   signature (and, if `match` is set, a matching path).
+ * - `passthrough`: copies the file unchanged to the path `targetPath` gives,
+ *   by default its input path. Takes every file `match` takes, or every file.
+ */
+export type TTransform =
+  | { kind: 'dicom'; match?: TPathMatcher }
+  | {
+      kind: 'passthrough'
+      match?: TPathMatcher
+      targetPath?: TTargetPathRule
+    }
 
 export type Iso8601Duration = string
 
@@ -92,6 +122,19 @@ export type OrganizeOptions = {
   // Equivalent to reloading the page — partially written files are detected and
   // re-processed on the next run via the hash-based fileInfoIndex check.
   signal?: AbortSignal
+  /**
+   * The transforms, in order: each file goes to the first that takes it. By
+   * default `[{ kind: 'dicom' }]`, or `[{ kind: 'passthrough' }]` for
+   * `curationSpec: 'none'`, which cannot be combined with a `dicom` transform.
+   * Files given as `inputFiles` or `inputUrls` are not scanned, so are routed
+   * by their path alone.
+   */
+  transforms?: TTransform[]
+  /**
+   * What happens to a file no transform takes. 'anomaly' (default) reports it
+   * as a scan anomaly; 'passthrough' copies it unchanged to its input path.
+   */
+  unmatchedFiles?: 'anomaly' | 'passthrough'
 } & TRunInput
 
 export type TMappingOptions = {
@@ -111,7 +154,16 @@ export type TSerializedMappingOptions = Omit<
 // Includes deep sequences
 type TAttr = { [name: string]: string | TAttr[] }
 
-export type TMapResults = {
+/**
+ * A file's result. Narrow on `transform`: a pass-through file's result has no
+ * DICOM fields (`sourceInstanceUID`, `mappings`, `quarantine`).
+ */
+export type TMapResults = TDicomMapResults | TPassthroughResults
+
+/** A DICOM file's result, or a scan finding's. */
+export type TDicomMapResults = {
+  /** Absent on DICOM results, as before transforms. */
+  transform?: 'dicom'
   sourceInstanceUID: string
   // may be omitted if no file has been written
   outputFilePath?: string

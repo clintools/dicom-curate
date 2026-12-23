@@ -4,7 +4,7 @@
  */
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { curateMany } from 'dicom-curate'
+import { curateMany, type TDicomMapResults } from 'dicom-curate'
 import {
   cleanupTestDicomDir,
   createTestDicomDir,
@@ -234,7 +234,9 @@ describe('E2E smoke: curateMany', () => {
       expect(validResult).toBeDefined()
       expect(validResult?.errors ?? []).toEqual([])
 
-      const readErrorResults = (result.mapResultsList ?? []).filter(
+      const readErrorResults = (
+        (result.mapResultsList ?? []) as TDicomMapResults[]
+      ).filter(
         (r) => r.sourceInstanceUID?.startsWith('scan_') && r.errors?.length,
       )
       expect(readErrorResults).toHaveLength(1)

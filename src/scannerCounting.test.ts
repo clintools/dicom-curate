@@ -27,7 +27,11 @@ import {
   ParallelScanWorker,
   resetParallelScanWorker,
 } from '../testutils/mockParallelScanWorker'
-import type { TCurationSpecification, TProgressMessage } from './types'
+import type {
+  TCurationSpecification,
+  TDicomMapResults,
+  TProgressMessage,
+} from './types'
 
 // ---------------------------------------------------------------------------
 // Track the scan worker instance so tests can inspect it
@@ -315,7 +319,9 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
     // The run completes (not rejected) despite 3 unreadable files.
     expect(result.response).toBe('done')
 
-    const readErrorResults = result.mapResultsList!.filter(
+    const readErrorResults = (
+      result.mapResultsList as TDicomMapResults[]
+    ).filter(
       (r) =>
         r.sourceInstanceUID?.startsWith('scan_') &&
         r.errors &&
@@ -351,7 +357,9 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
 
     expect(result.response).toBe('done')
 
-    const readErrorResults = result.mapResultsList!.filter(
+    const readErrorResults = (
+      result.mapResultsList as TDicomMapResults[]
+    ).filter(
       (r) =>
         r.sourceInstanceUID?.startsWith('scan_') &&
         r.errors &&
@@ -378,8 +386,8 @@ describe('scan read-failures (getFile/stat) are non-fatal', () => {
 
     expect(result.response).toBe('done')
 
-    const anomalyResults = result.mapResultsList!.filter((r) =>
-      r.sourceInstanceUID?.startsWith('scan_'),
+    const anomalyResults = (result.mapResultsList as TDicomMapResults[]).filter(
+      (r) => r.sourceInstanceUID?.startsWith('scan_'),
     )
     // Benign anomalies are not emitted on the first pass.
     expect(anomalyResults).toHaveLength(0)

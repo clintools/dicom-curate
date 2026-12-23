@@ -237,6 +237,57 @@ describe('createMappingHandler', () => {
     ])
   })
 
+  it('passes a file through to its transform target path', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'mapcore-out-'))
+    dirs.push(outDir)
+
+    const emitted = await runHandler({
+      request: 'apply',
+      fileInfo: pathFileInfo(dcmPath),
+      transform: 'passthrough#1',
+      outputTarget: { directory: outDir },
+      serializedMappingOptions: noneOptions(),
+      targetPaths: {
+        passthrough: { template: 'wrong/{name}' },
+        'passthrough#1': { template: 'copied/{name}' },
+      },
+    } satisfies MappingRequest)
+
+    const finished = emitted.find((m) => m.response === 'finished')
+    expect(finished?.mapResults).toMatchObject({
+      transform: 'passthrough',
+      outputFilePath: `copied/${pathFileInfo(dcmPath).name}`,
+      errors: [],
+    })
+    expect(finished?.mapResults).not.toHaveProperty('sourceInstanceUID')
+    expect(
+      statSync(join(outDir, 'copied', pathFileInfo(dcmPath).name)).size,
+    ).toBe(statSync(dcmPath).size)
+  })
+
+  it("passes every file through by default for curationSpec 'none'", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'mapcore-out-'))
+    dirs.push(outDir)
+    const { path, name } = pathFileInfo(dcmPath)
+
+    const emitted = await runHandler({
+      request: 'apply',
+      fileInfo: pathFileInfo(dcmPath),
+      outputTarget: { directory: outDir },
+      serializedMappingOptions: serializeMappingOptions({
+        curationSpec: 'none',
+      }),
+    } satisfies MappingRequest)
+
+    const finished = emitted.find((m) => m.response === 'finished')
+    // The input path, as 'none' copied to before transforms.
+    expect(finished?.mapResults).toMatchObject({
+      transform: 'passthrough',
+      outputFilePath: `${path}/${name}`,
+    })
+    expect(finished?.mapResults).not.toHaveProperty('mappings')
+  })
+
   it('round-trips a lookup with the main thread and skips re-mapping', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'mapcore-out-'))
     dirs.push(outDir)

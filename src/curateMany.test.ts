@@ -715,13 +715,16 @@ describe('curateMany', () => {
     } as any)
 
     await flushTicks()
-    // Every DICOM-only run routes to the default, so the scan request names
-    // the DICOM transform and only messages for other transforms carry one.
+    // 'none' routes every file to pass-through, its default, so the scan
+    // request needs no default and only other transforms' messages carry one.
     expect(scanWorker.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         request: 'scan',
-        transforms: [{ kind: 'dicom', match: {} }],
+        transforms: [{ kind: 'passthrough', match: {} }],
       }),
+    )
+    expect(scanWorker.postMessage.mock.calls[0][0]).not.toHaveProperty(
+      'defaultTransform',
     )
     scanWorker.emitMessage({
       response: 'file',
@@ -738,6 +741,51 @@ describe('curateMany', () => {
     const [routed, unrouted] = mappingWorkerPool.filesToProcess
     expect(routed.transform).toBe('copy')
     expect('transform' in unrouted).toBe(false)
+  })
+
+  it('names the default transform when it is not the first route', async () => {
+    const scanWorker = makeMockScanWorker()
+    ;(
+      workerModule.createWorker as MockedFunction<
+        typeof workerModule.createWorker
+      >
+    ).mockResolvedValueOnce(scanWorker as unknown as Worker)
+
+    const promise = curateMany({
+      inputType: 'path',
+      inputDirectory: '/tmp/curate-many-test',
+      curationSpec: () => ({}),
+      transforms: [
+        { kind: 'passthrough', match: { globs: ['**/*.mp4'] } },
+        { kind: 'dicom' },
+      ],
+    } as any)
+
+    await flushTicks()
+    expect(scanWorker.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: 'scan',
+        transforms: [
+          expect.objectContaining({ kind: 'passthrough' }),
+          expect.objectContaining({ kind: 'dicom' }),
+        ],
+        defaultTransform: 'dicom',
+      }),
+    )
+    emitDone()
+    await promise
+  })
+
+  it('rejects an invalid transform list before the run starts', async () => {
+    await expect(
+      curateMany({
+        inputType: 'path',
+        inputDirectory: '/tmp/curate-many-test',
+        curationSpec: 'none',
+        transforms: [{ kind: 'dicom' }],
+      } as any),
+    ).rejects.toThrow("curationSpec 'none'")
+    expect(workerModule.createWorker).not.toHaveBeenCalled()
   })
 
   it('names a scan worker script that failed to load', async () => {

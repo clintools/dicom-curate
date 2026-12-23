@@ -14,10 +14,10 @@ import { checkUnchangedSource, hashSourceFile } from './engine/unchanged'
 import { writeOutput } from './engine/writeOutput'
 import { assertOutputs, resolveOutputs } from './outputs'
 import type {
+  TDicomMapResults,
   TFileInfo,
   THashMethod,
   TMappingOptions,
-  TMapResults,
   TOutputTarget,
 } from './types'
 
@@ -172,8 +172,8 @@ export async function curateOne({
   signal,
 }: TCurateOneArgs): Promise<
   // anomalies is minimally present.
-  Omit<Partial<TMapResults>, 'anomalies'> & {
-    anomalies: TMapResults['anomalies']
+  Omit<Partial<TDicomMapResults>, 'anomalies'> & {
+    anomalies: TDicomMapResults['anomalies']
   }
 > {
   assertOutputs(mappingOptions)
@@ -208,7 +208,7 @@ export async function curateOne({
     outputFilePath?: string,
     knownPostMappedHash?: string,
   ) => {
-    const retval: TMapResults = {
+    const retval: TDicomMapResults = {
       sourceInstanceUID: `unchanged_${fileInfo.name.replace(/[^a-zA-Z0-9]/g, '_')}`,
       mappings: {},
       anomalies: [],
@@ -242,7 +242,7 @@ export async function curateOne({
   let mappedDicomData: {
     write: (...args: any[]) => ArrayBuffer | Blob | Promise<ArrayBuffer | Blob>
   }
-  let clonedMapResults: TMapResults
+  let clonedMapResults: TDicomMapResults
 
   if (mappingOptions.curationSpec !== 'none') {
     dcmjs.log.setLevel(dcmjs.log.levels.ERROR)

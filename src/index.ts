@@ -2,7 +2,6 @@ import { assertRunOptions } from './assertRunOptions'
 import { composeSpecs } from './composeSpecs'
 import { extractColumnMappings, type TColumnMappings } from './csvMapping'
 import { curateOne } from './curateOne'
-import { dicomRoutes } from './dicomTransform'
 import {
   runTransfer,
   type TRunProgressCallback,
@@ -15,6 +14,7 @@ import {
   type TMappingWorkerOptions,
 } from './mappingWorkerPool'
 import { assertOutputs } from './outputs'
+import { runTransforms, type TRunTransforms } from './runTransforms'
 import type { OrganizeOptions, TProgressMessageDone } from './types'
 
 export type { SpecPart } from './composeSpecs'
@@ -102,11 +102,13 @@ async function collectMappingOptions(
 }
 
 /**
- * The scan filters a curation spec sets: its excluded filetypes and the DICOM
- * transform's route, or for 'none' no default exclusions and a route taking
- * every file.
+ * The scan filters of a run: the curation spec's excluded filetypes, or for
+ * 'none' no default exclusions, and the routes of the run's transforms.
  */
-function specScanFilters(organizeOptions: OrganizeOptions): TRunScanFilters {
+function specScanFilters(
+  organizeOptions: OrganizeOptions,
+  transforms: TRunTransforms,
+): TRunScanFilters {
   let specExcludedFiletypes: string[] | undefined
   let noDefaultExclusions = false
 
@@ -121,7 +123,8 @@ function specScanFilters(organizeOptions: OrganizeOptions): TRunScanFilters {
   return {
     excludedFiletypes: specExcludedFiletypes,
     noDefaultExclusions,
-    transforms: dicomRoutes(organizeOptions.curationSpec),
+    transforms: transforms.routes,
+    defaultTransform: transforms.defaultTransform,
   }
 }
 
@@ -129,6 +132,9 @@ async function curateMany(
   organizeOptions: OrganizeOptions,
   onProgress?: ProgressCallback,
 ): Promise<TProgressMessageDone> {
+  // Before the run starts: an invalid transform list fails it outright.
+  const transforms = runTransforms(organizeOptions)
+
   // The run forwards only messages the mapping pool and its workers made.
   return runTransfer(
     organizeOptions,
@@ -140,13 +146,14 @@ async function curateMany(
       scanWorkerUrl: () => new URL('./scanDirectoryWorker.js', import.meta.url),
       configure: async () => {
         // Set global mappingWorkerOptions
-        setMappingWorkerOptions(
-          (await collectMappingOptions(
+        setMappingWorkerOptions({
+          ...((await collectMappingOptions(
             organizeOptions,
-          )) as TMappingWorkerOptions,
-        )
+          )) as TMappingWorkerOptions),
+          targetPaths: transforms.targetPaths,
+        })
       },
-      scanFilters: () => specScanFilters(organizeOptions),
+      scanFilters: () => specScanFilters(organizeOptions, transforms),
     },
   ) as Promise<TProgressMessageDone>
 }

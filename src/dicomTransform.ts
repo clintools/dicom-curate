@@ -1,9 +1,9 @@
-import type { TTransformRoute } from './engine/transform'
-import type { OrganizeOptions } from './types'
+import type { TMatcher } from './engine/transform'
 
 /**
  * The DICOM transform: curates a file with its curation spec (curateOne). Its
- * processor is registered in applyMappingsCore.ts; this is its route.
+ * processor is registered in applyMappingsCore.ts; its route is built in
+ * runTransforms.ts.
  */
 
 export const DICOM_TRANSFORM = 'dicom'
@@ -12,20 +12,7 @@ export const DICOM_TRANSFORM = 'dicom'
  * (Valid) DICOM files are at least 132 bytes (128-byte preamble + 4-byte
  * signature), with "DICM" at offset 128.
  */
-const DICOM_ROUTE: TTransformRoute = {
-  kind: DICOM_TRANSFORM,
-  match: {
-    minSize: 132,
-    signature: { offset: 128, ascii: 'DICM', label: 'DICOM' },
-  },
-}
-
-/** 'none' copies every file unchanged, so its route takes every file. */
-const DICOM_NONE_ROUTE: TTransformRoute = { kind: DICOM_TRANSFORM, match: {} }
-
-/** The routes for a run's curation spec, in order. */
-export function dicomRoutes(
-  curationSpec: OrganizeOptions['curationSpec'],
-): TTransformRoute[] {
-  return [curationSpec === 'none' ? DICOM_NONE_ROUTE : DICOM_ROUTE]
+export const DICOM_MATCH: TMatcher = {
+  minSize: 132,
+  signature: { offset: 128, ascii: 'DICM', label: 'DICOM' },
 }

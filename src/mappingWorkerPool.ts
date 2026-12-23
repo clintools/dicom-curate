@@ -6,6 +6,12 @@
 
 import { phiSafeToken } from './engine/hash'
 import {
+  PASSTHROUGH_TRANSFORM,
+  type TPassthroughResults,
+  type TSerializedTargetPathRule,
+} from './engine/passThrough'
+import { transformKind } from './engine/transform'
+import {
   bindWorkerPool,
   initializeMappingWorkers as initializeEngineWorkers,
   setTransferOptions,
@@ -15,9 +21,9 @@ import {
 import { resolveOutputs } from './outputs'
 import { serializeMappingOptions } from './serializeMappingOptions'
 import type {
+  TDicomMapResults,
   TFileInfoIndex,
   TMappingOptions,
-  TMapResults,
   TProgressMessage,
 } from './types'
 
@@ -46,12 +52,41 @@ export {
   terminateAllWorkers,
 } from './engine/workerPool'
 
-export type TMappingWorkerOptions = TMappingOptions & TTransferOptions
+export type TMappingWorkerOptions = TMappingOptions &
+  TTransferOptions & {
+    /** See MappingRequest.targetPaths. */
+    targetPaths?: Record<string, TSerializedTargetPathRule>
+  }
 
 export type ProgressCallback = (message: TProgressMessage) => void
 
 // TODO: only send to worker once
 let mappingOptions: Partial<TMappingOptions> = {}
+let targetPaths: Record<string, TSerializedTargetPathRule> | undefined
+
+/**
+ * Whether a file the pool reports on went to a pass-through transform: one it
+ * names, or the default of a 'none' run (see applyMappingsCore).
+ */
+function isPassthrough(transform: string | undefined): boolean {
+  return transform !== undefined
+    ? transformKind(transform) === PASSTHROUGH_TRANSFORM
+    : mappingOptions.curationSpec === 'none'
+}
+
+/** A pass-through file's error result, with no DICOM fields. */
+function passthroughError(
+  fileInfo: TPassthroughResults['fileInfo'],
+  error: string,
+): TPassthroughResults {
+  return {
+    transform: PASSTHROUGH_TRANSFORM,
+    outputFilePath: '',
+    anomalies: [],
+    errors: [error],
+    fileInfo,
+  }
+}
 
 bindWorkerPool({
   workerUrl: () => new URL('./applyMappingsWorker.js', import.meta.url),
@@ -61,31 +96,36 @@ bindWorkerPool({
     serializedMappingOptions: serializeMappingOptions(
       mappingOptions as TMappingOptions,
     ),
+    ...(targetPaths && { targetPaths }),
   }),
 
   results: {
-    fileError: (fileInfo, error, ordinal) =>
-      ({
-        sourceInstanceUID: `error_${ordinal}`,
-        outputFilePath: '',
-        mappings: {},
-        anomalies: [],
-        errors: [error],
-        quarantine: {},
-        fileInfo,
-      }) satisfies TMapResults,
+    fileError: (fileInfo, error, ordinal, transform) =>
+      isPassthrough(transform)
+        ? passthroughError(fileInfo, error)
+        : ({
+            sourceInstanceUID: `error_${ordinal}`,
+            outputFilePath: '',
+            mappings: {},
+            anomalies: [],
+            errors: [error],
+            quarantine: {},
+            fileInfo,
+          } satisfies TDicomMapResults),
 
-    workerLost: (fileInfo, error, ordinal) =>
-      ({
-        sourceInstanceUID: `worker_crash_${ordinal}`,
-        outputFilePath: '',
-        mappings: {},
-        anomalies: [],
-        errors: [error],
-        quarantine: {},
-        fileInfo,
-        workerLost: true,
-      }) satisfies TMapResults,
+    workerLost: (fileInfo, error, ordinal, transform) =>
+      isPassthrough(transform)
+        ? { ...passthroughError(fileInfo, error), workerLost: true }
+        : ({
+            sourceInstanceUID: `worker_crash_${ordinal}`,
+            outputFilePath: '',
+            mappings: {},
+            anomalies: [],
+            errors: [error],
+            quarantine: {},
+            fileInfo,
+            workerLost: true,
+          } satisfies TDicomMapResults),
 
     // Hard read errors (file could not be read at all, or directory could not
     // be listed, marked by `scanTarget`) are surfaced in both passes, via
@@ -107,7 +147,7 @@ bindWorkerPool({
         quarantine: {},
         fileInfo,
         scanTarget,
-      }) satisfies TMapResults,
+      }) satisfies TDicomMapResults,
 
     // Benign anomalies (non-DICOM, too-small, excluded filetypes) are noise
     // during the first pass (form generation), so only emitted on the write
@@ -121,14 +161,21 @@ bindWorkerPool({
         anomalies: anomalies, // Keep the original anomalies array
         errors: [],
         quarantine: {},
-      } satisfies TMapResults
+      } satisfies TDicomMapResults
     },
   },
 })
 
 export function setMappingWorkerOptions(opts: TMappingWorkerOptions): void {
-  const { outputTarget, hashMethod, hashPartSize, ...options } = opts
+  const {
+    outputTarget,
+    hashMethod,
+    hashPartSize,
+    targetPaths: rules,
+    ...options
+  } = opts
   mappingOptions = options
+  targetPaths = rules
   setTransferOptions({ outputTarget, hashMethod, hashPartSize })
 }
 
@@ -143,6 +190,7 @@ export async function initializeMappingWorkers(
   rejectCb?: (reason: Error) => void,
 ): Promise<void> {
   mappingOptions = {}
+  targetPaths = undefined
   return initializeEngineWorkers(
     skipCollectingMappings,
     fileInfoIndex,

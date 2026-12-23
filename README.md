@@ -458,6 +458,49 @@ export function sampleBatchCurationSpecification(): TCurationSpecification {
 }
 ```
 
+### Non-DICOM files: transforms and pass-through
+
+`transforms` lists what a run does to each file. A file goes to the first transform that takes it:
+
+- `{ kind: 'dicom' }` curates the file with `curationSpec`. It takes files with a DICOM signature.
+- `{ kind: 'passthrough' }` copies the file unchanged. By default it takes every file and keeps the file's input path.
+
+Either kind can take `match: { globs }`, matched like `excludedPathGlobs`. A path match is checked before any bytes are read. `unmatchedFiles` says what happens to a file no transform takes. `'anomaly'`, the default, reports it as a scan anomaly. `'passthrough'` copies it to its input path.
+
+```ts
+const options: OrganizeOptions = {
+  // other options are skipped
+  curationSpec: myCurationSpec,
+  transforms: [
+    { kind: 'passthrough', match: { globs: ['**/*.mp4'] }, targetPath: { template: 'video/{name}' } },
+    { kind: 'dicom' },
+    {
+      kind: 'passthrough',
+      // Serialised like a curation spec: helpers in the body, no closed-over variables.
+      targetPath: () => {
+        const folder = (name: string) => name.split('.').pop() ?? 'none'
+        return ({ name }) => `other/${folder(name)}/${name}`
+      },
+    },
+  ],
+}
+```
+
+`targetPath` gives a pass-through file's output path, relative to the output root. It is either a `{ template }` with `{path}` and `{name}` placeholders, or a function returning the rule. Without it, a file keeps its input path, so for a de-identified run, give pass-through a `targetPath` that leaves out identifying path segments. If a rule throws or returns an empty path, that file fails and the run continues.
+
+Pass-through files share the DICOM files' scan, workers, resume through `fileInfoIndex`, hashing, outputs and progress messages. A pass-through result has `transform: 'passthrough'`, and none of `sourceInstanceUID`, `mappings` or `quarantine`. DICOM results have no `transform`. Narrow on it before reading DICOM fields:
+
+```ts
+for (const result of done.mapResultsList) {
+  if (result.transform === 'passthrough') continue
+  console.log(result.sourceInstanceUID)
+}
+```
+
+`curationSpec: 'none'` passes every file through, so its results take the pass-through shape. It copies the same files to the same paths as before.
+
+`inputFiles` and `inputUrls` are not scanned. With more than one transform, `inputFiles` are routed like scanned files, and `inputUrls` by URL alone.
+
 ## Excluding files with preExclude and postExclude
 
 The curation specification supports two optional exclusion functions that let you skip files at different stages of processing. Both return **`true` to exclude** the file; returning `false` (or omitting the function entirely) lets the file through.

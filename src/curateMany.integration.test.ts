@@ -15,7 +15,7 @@ import {
   useWorkspaces,
 } from '../testutils/integrationHarness'
 import { VALID_CT_IMAGE, writeSynthFile } from '../testutils/synthFixtures'
-import type { OrganizeOptions, TMapResults } from './types'
+import type { OrganizeOptions, TDicomMapResults, TMapResults } from './types'
 
 describe('curateMany driven through real workers', () => {
   const workspace = useWorkspaces()
@@ -110,7 +110,9 @@ describe('curateMany driven through real workers', () => {
     expect(result.response).toBe('done')
 
     const perFile = progress.flatMap((m) =>
-      m.response === 'progress' && m.mapResults ? [m.mapResults] : [],
+      m.response === 'progress' && m.mapResults
+        ? [m.mapResults as TDicomMapResults]
+        : [],
     )
     expect(perFile).toHaveLength(1)
     const mapped = perFile[0]

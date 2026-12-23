@@ -101,12 +101,15 @@ export type TPoolBinding = {
       fileInfo: TFileInfo | undefined,
       error: string,
       ordinal: number,
+      /** The file's transform; absent for the default. */
+      transform?: string,
     ) => TPoolResult
     /** A file whose worker crashed, exited or stalled while holding it. */
     workerLost: (
       fileInfo: TFileInfo | undefined,
       error: string,
       ordinal: number,
+      transform?: string,
     ) => TPoolResult
     /** A scan finding with read errors: a file or directory that could not be read. */
     scanError: (finding: TScanFinding & { errors: string[] }) => TPoolResult
@@ -135,6 +138,9 @@ let filesMapped = 0
 // (via onerror, on('exit'), or the stall watchdog), this map lets us identify
 // the failing file and include it in the error report.
 const workerCurrentFile = new Map<Worker, TFileInfo>()
+// The transform of each worker's current file, when not the default. Read only
+// while the file is current, so a stale entry for an idle worker is harmless.
+const workerCurrentTransform = new Map<Worker, string>()
 
 // Track the last time a mapping worker, and separately the scanner, reported
 // progress. Used by the stall watchdog. Kept apart because the scanner's file
@@ -368,6 +374,7 @@ export function terminateAllWorkers(): void {
     }
   }
   workerCurrentFile.clear()
+  workerCurrentTransform.clear()
 
   // Clear the queue and reset counters
   filesToProcess.length = 0
@@ -415,6 +422,7 @@ export async function initializeMappingWorkers(
   doneEmitted = false
   aborted = false
   workerCurrentFile.clear()
+  workerCurrentTransform.clear()
   lastMappingProgressTime = Date.now()
   lastScanProgressTime = Date.now()
   currentFileInfoIndex = fileInfoIndex
@@ -538,6 +546,11 @@ export async function dispatchMappingJobs(): Promise<void> {
       // Track which file this worker is processing so we can identify it
       // if the worker crashes.
       workerCurrentFile.set(mappingWorker, fileInfo)
+      if (transform !== undefined) {
+        workerCurrentTransform.set(mappingWorker, transform)
+      } else {
+        workerCurrentTransform.delete(mappingWorker)
+      }
 
       // Increment before the awaits below: a concurrent dispatchMappingJobs()
       // call triggered by a finishing worker must see a non-zero count or it
@@ -780,6 +793,7 @@ function failFileAndReturnWorker(
     fileInfo,
     errorMessage,
     filesMapped + 1,
+    workerCurrentTransform.get(mappingWorker),
   )
 
   availableMappingWorkers.push(mappingWorker)
@@ -855,6 +869,7 @@ function recoverCrashedWorker(
     fileInfo,
     errorMessage,
     filesMapped + 1,
+    workerCurrentTransform.get(mappingWorker),
   )
 
   mapResultsList?.push(errorMapResults)

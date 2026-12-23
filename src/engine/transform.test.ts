@@ -1,9 +1,12 @@
 import {
   routeFile,
+  routeId,
   type TMatcher,
   type TRoutedFile,
   type TTransformRoute,
   transformField,
+  transformId,
+  transformKind,
 } from './transform'
 
 const signed: TMatcher = {
@@ -113,18 +116,66 @@ describe('routeFile', () => {
   })
 })
 
-describe('transformField', () => {
+describe('path matchers', () => {
   const routes: TTransformRoute[] = [
+    { kind: 'video', match: { pathRegexes: ['\\.mp4$'] } },
     { kind: 'dicom', match: signed },
-    { kind: 'copy', match: {} },
   ]
 
-  it('leaves the default route unnamed', () => {
-    expect(transformField(routes, 0)).toEqual({})
-    expect('transform' in transformField(routes, 0)).toBe(false)
+  it('routes by path before reading any bytes', async () => {
+    const f = { ...file(200, 'DICM'), path: 'a/clip.mp4' }
+    expect(await routeFile(f, routes, [])).toBe(0)
+    expect(f.reads).toEqual([])
   })
 
-  it('names any other route', () => {
-    expect(transformField(routes, 1)).toEqual({ transform: 'copy' })
+  it('falls through to the next route on a path mismatch', async () => {
+    const f = { ...file(200, 'DICM'), path: 'a/b.dcm' }
+    expect(await routeFile(f, routes, [])).toBe(1)
+  })
+
+  it('matches the name when the file has no path', async () => {
+    const f = { ...file(200), name: 'clip.mp4' }
+    expect(await routeFile(f, routes, [])).toBe(0)
+  })
+
+  it('reports the first route that missed', async () => {
+    const anomalies: string[] = []
+    const f = { ...file(200, 'XXXX'), path: 'a/b.txt' }
+    expect(await routeFile(f, routes, anomalies)).toBeUndefined()
+    expect(anomalies).toEqual(['Skipped file matching no transform: a.bin'])
+  })
+})
+
+describe('transform ids', () => {
+  it('names the first transform of a kind by its kind', () => {
+    expect(transformId('passthrough', 0)).toBe('passthrough')
+    expect(transformId('passthrough', 2)).toBe('passthrough#2')
+  })
+
+  it('recovers the kind from an id', () => {
+    expect(transformKind('passthrough')).toBe('passthrough')
+    expect(transformKind('passthrough#2')).toBe('passthrough')
+  })
+
+  it('defaults a route id to its kind', () => {
+    expect(routeId({ kind: 'dicom', match: {} })).toBe('dicom')
+    expect(routeId({ kind: 'dicom', id: 'dicom#1', match: {} })).toBe('dicom#1')
+  })
+})
+
+describe('transformField', () => {
+  it('leaves the default transform unnamed', () => {
+    const field = transformField({ kind: 'dicom', match: signed }, 'dicom')
+    expect(field).toEqual({})
+    expect('transform' in field).toBe(false)
+  })
+
+  it('names any other transform by its id', () => {
+    expect(transformField({ kind: 'copy', match: {} }, 'dicom')).toEqual({
+      transform: 'copy',
+    })
+    expect(
+      transformField({ kind: 'copy', id: 'copy#1', match: {} }, 'copy'),
+    ).toEqual({ transform: 'copy#1' })
   })
 })
