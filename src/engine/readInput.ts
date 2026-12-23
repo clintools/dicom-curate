@@ -20,11 +20,14 @@ export function isNode(): boolean {
  * HTTP inputs stream only in Node: a browser cannot ask for an uncompressed
  * response, nor always see whether one was compressed, so the size the first
  * GET gives may not be the size of the bytes a stream yields.
+ *
+ * A streamed S3 file holds its client, and so its sockets, until `dispose`,
+ * which the caller runs once it is done with the file.
  */
 export async function readInputFile(
   fileInfo: TFileInfo,
   { stream = false }: { stream?: boolean } = {},
-): Promise<{ file: Blob; mtime?: string }> {
+): Promise<{ file: Blob; mtime?: string; dispose?: () => void }> {
   let mtime: string | undefined
 
   if (
@@ -81,59 +84,66 @@ export async function readInputFile(
       endpoint: bucketOptions.endpoint,
       forcePathStyle: bucketOptions.forcePathStyle,
     })
-    const fetchResponse = await client.send(
-      new s3.GetObjectCommand({
-        Bucket: bucketOptions.bucketName,
-        Key: fileInfo.objectKey,
-      }),
-    )
-
-    if (!fetchResponse.Body) {
-      throw new Error(
-        `Failed to fetch s3://${bucketOptions.bucketName}/${fileInfo.objectKey}: No data returned`,
+    // Destroyed once the object is read whole, so its sockets close.
+    try {
+      const fetchResponse = await client.send(
+        new s3.GetObjectCommand({
+          Bucket: bucketOptions.bucketName,
+          Key: fileInfo.objectKey,
+        }),
       )
-    }
 
-    // Convert the response Body (a stream) into a Blob
-    // The data type of Body is rather complex.
-    const streamToBlob = async (stream: AsyncIterable<any>): Promise<Blob> => {
-      const chunks: Uint8Array[] = []
-
-      for await (const chunk of stream as AsyncIterable<any>) {
-        let u8: Uint8Array
-
-        if (typeof chunk === 'string') {
-          u8 = new TextEncoder().encode(chunk)
-        } else if (chunk instanceof ArrayBuffer) {
-          u8 = new Uint8Array(chunk)
-        } else if (ArrayBuffer.isView(chunk)) {
-          const view = chunk as ArrayBufferView
-          u8 = new Uint8Array(
-            view.buffer,
-            (view as any).byteOffset ?? 0,
-            view.byteLength,
-          )
-        } else {
-          // Fallback - attempt to convert to Uint8Array
-          try {
-            u8 = new Uint8Array(chunk)
-          } catch (e) {
-            // If conversion fails, skip this chunk
-            continue
-          }
-        }
-
-        chunks.push(u8)
+      if (!fetchResponse.Body) {
+        throw new Error(
+          `Failed to fetch s3://${bucketOptions.bucketName}/${fileInfo.objectKey}: No data returned`,
+        )
       }
 
-      return new Blob(chunks as any, { type: 'application/octet-stream' })
-    }
+      // Convert the response Body (a stream) into a Blob
+      // The data type of Body is rather complex.
+      const streamToBlob = async (
+        stream: AsyncIterable<any>,
+      ): Promise<Blob> => {
+        const chunks: Uint8Array[] = []
 
-    file = await streamToBlob(fetchResponse.Body as any)
+        for await (const chunk of stream as AsyncIterable<any>) {
+          let u8: Uint8Array
 
-    const lastModified = fetchResponse.LastModified
-    if (lastModified) {
-      mtime = new Date(lastModified).toISOString()
+          if (typeof chunk === 'string') {
+            u8 = new TextEncoder().encode(chunk)
+          } else if (chunk instanceof ArrayBuffer) {
+            u8 = new Uint8Array(chunk)
+          } else if (ArrayBuffer.isView(chunk)) {
+            const view = chunk as ArrayBufferView
+            u8 = new Uint8Array(
+              view.buffer,
+              (view as any).byteOffset ?? 0,
+              view.byteLength,
+            )
+          } else {
+            // Fallback - attempt to convert to Uint8Array
+            try {
+              u8 = new Uint8Array(chunk)
+            } catch (e) {
+              // If conversion fails, skip this chunk
+              continue
+            }
+          }
+
+          chunks.push(u8)
+        }
+
+        return new Blob(chunks as any, { type: 'application/octet-stream' })
+      }
+
+      file = await streamToBlob(fetchResponse.Body as any)
+
+      const lastModified = fetchResponse.LastModified
+      if (lastModified) {
+        mtime = new Date(lastModified).toISOString()
+      }
+    } finally {
+      client.destroy()
     }
   } else {
     file = await fileInfo.fileHandle.getFile()
@@ -154,7 +164,7 @@ export async function readInputFile(
   return { file, mtime }
 }
 
-type TStreamed = { file: Blob; mtime?: string }
+type TStreamed = { file: Blob; mtime?: string; dispose?: () => void }
 
 /**
  * An S3 object as a LazyStreamBlob. Its size and modification time come
@@ -188,8 +198,14 @@ async function streamS3Object(
       }),
     )
 
-  const head = await get('bytes=0-0')
-  await head.Body?.transformToByteArray()
+  let head: Awaited<ReturnType<typeof get>>
+  try {
+    head = await get('bytes=0-0')
+    await head.Body?.transformToByteArray()
+  } catch (error) {
+    client.destroy()
+    throw error
+  }
   const total = /\/(\d+)$/.exec(head.ContentRange ?? '')?.[1]
   const size = total !== undefined ? Number(total) : fileInfo.size
   const mtime = head.LastModified
@@ -206,7 +222,7 @@ async function streamS3Object(
     }
     return response.Body.transformToWebStream() as ReadableStream<Uint8Array>
   }, size)
-  return { file, mtime }
+  return { file, mtime, dispose: () => client.destroy() }
 }
 
 /**

@@ -501,6 +501,30 @@ describe('passThroughFile streaming', () => {
     expect(() => readFileSync(join(outputDir, 'a', 'big.bin'))).toThrow()
   })
 
+  it("destroys a streamed S3 object's client once the file is done", async () => {
+    const { S3Client } = await import('@aws-sdk/client-s3')
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy')
+    server = await startMockS3Server()
+    server.buckets.set('in', new Map([['a/big.bin', BIG]]))
+
+    await passThroughFile({
+      fileInfo: s3FileInfo(),
+      outputTarget: { directory: join(root, 'out') },
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+    // Whole read, for a written file with no output.
+    await passThroughFile({
+      fileInfo: s3FileInfo(),
+      outputTarget: {},
+      write: true,
+      targetPath: targetPathFunction(undefined),
+    })
+
+    expect(destroy).toHaveBeenCalledTimes(2)
+    destroy.mockRestore()
+  })
+
   it('returns the bytes of an S3 object as mappedBlob when there is no output', async () => {
     server = await startMockS3Server()
     server.buckets.set('in', new Map([['a/big.bin', BIG]]))
