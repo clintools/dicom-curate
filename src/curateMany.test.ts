@@ -383,6 +383,58 @@ describe('curateMany', () => {
     )
   })
 
+  it("applies a single transform's globs to files input", async () => {
+    const promise = curateMany({
+      inputType: 'files',
+      inputFiles: [new File(['a'], 'notes.txt'), new File(['b'], 'scan.dcm')],
+      curationSpec: 'none',
+      transforms: [{ kind: 'passthrough', match: { globs: ['*.txt'] } }],
+    } as any)
+
+    await flushAsyncSetup()
+    emitDone({ fileCount: 1 })
+    await promise
+
+    expect(
+      mappingWorkerPool.filesToProcess.map(({ fileInfo }) => fileInfo.name),
+    ).toEqual(['notes.txt'])
+    expect(mappingWorkerPool.scanAnomalies).toEqual([
+      expect.objectContaining({
+        anomalies: ['Skipped file matching no transform: scan.dcm'],
+      }),
+    ])
+  })
+
+  it('queues a files-input file whose bytes cannot be read, rather than failing the run', async () => {
+    const unreadable = new File(['x'.repeat(200)], 'gone.dcm')
+    vi.spyOn(unreadable, 'slice').mockImplementation(
+      () =>
+        ({
+          arrayBuffer: () => Promise.reject(new Error('NotReadableError')),
+        }) as unknown as Blob,
+    )
+    const promise = curateMany({
+      inputType: 'files',
+      inputFiles: [unreadable, new File(['a'], 'notes.txt')],
+      curationSpec: () => ({}),
+      transforms: [
+        { kind: 'dicom' },
+        { kind: 'passthrough', match: { globs: ['*.txt'] } },
+      ],
+    } as any)
+
+    await flushAsyncSetup()
+    emitDone({ fileCount: 2 })
+    await expect(promise).resolves.toMatchObject({ response: 'done' })
+
+    const [gone, notes] = mappingWorkerPool.filesToProcess
+    expect(gone.fileInfo.name).toBe('gone.dcm')
+    expect(gone.scanAnomalies).toEqual([
+      expect.stringContaining('Unable to determine file validity'),
+    ])
+    expect(notes.fileInfo.name).toBe('notes.txt')
+  })
+
   it('forwards progress messages to the caller before resolving', async () => {
     const onProgress = vi.fn()
 

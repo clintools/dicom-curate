@@ -102,7 +102,7 @@ describe('routeFile', () => {
     ).toBe(0)
   })
 
-  it('propagates a failed signature read', async () => {
+  it('assumes the signature matches when its read fails', async () => {
     const f: TRoutedFile = {
       name: 'a.bin',
       size: 200,
@@ -110,9 +110,35 @@ describe('routeFile', () => {
         throw new Error('EIO')
       },
     }
-    await expect(
-      routeFile(f, [{ kind: 'dicom', match: signed }], []),
-    ).rejects.toThrow('EIO')
+    const anomalies: string[] = []
+    expect(
+      await routeFile(f, [{ kind: 'dicom', match: signed }], anomalies),
+    ).toBe(0)
+    expect(anomalies).toEqual([
+      'Unable to determine file validity - processing anyway: a.bin - Error: EIO',
+    ])
+  })
+
+  it('never sends a file whose read fails to a route that ruled it out', async () => {
+    let reads = 0
+    const f: TRoutedFile = {
+      name: 'b.dcm',
+      path: 'study/b.dcm',
+      size: 200,
+      readAscii: async () => {
+        reads++
+        throw new Error('503 SlowDown')
+      },
+    }
+    const routes: TTransformRoute[] = [
+      { kind: 'passthrough', match: { pathRegexes: ['\\.mp4$'] } },
+      { kind: 'dicom', match: signed },
+      { kind: 'other', match: signed },
+    ]
+    const anomalies: string[] = []
+    expect(await routeFile(f, routes, anomalies)).toBe(1)
+    expect(reads).toBe(1)
+    expect(anomalies).toHaveLength(1)
   })
 })
 

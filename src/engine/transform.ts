@@ -91,15 +91,30 @@ export type TRoutedFile = {
  * none does. A file no route takes gets the anomaly explaining why the first
  * route did not take it. Matchers are evaluated in order, the size check of
  * each before its signature read.
+ *
+ * A signature read that fails is reported as an anomaly, and from then on
+ * signatures are assumed to match, as for a file whose bytes cannot be read:
+ * the file goes to the first route its path and size fit, whose processor
+ * decides. Never to a route its path or size already ruled out.
  */
 export async function routeFile(
   file: TRoutedFile,
   routes: readonly TTransformRoute[],
   fileAnomalies: string[],
 ): Promise<number | undefined> {
+  let routed = file
   let firstMismatch: string | undefined
   for (const [index, { match }] of routes.entries()) {
-    const mismatch = await matcherMismatch(file, match)
+    let mismatch: string | undefined
+    try {
+      mismatch = await matcherMismatch(routed, match)
+    } catch (error) {
+      fileAnomalies.push(
+        `Unable to determine file validity - processing anyway: ${file.name} - ${error}`,
+      )
+      routed = { ...routed, readAscii: undefined }
+      mismatch = await matcherMismatch(routed, match)
+    }
     if (mismatch === undefined) return index
     firstMismatch ??= mismatch
   }
@@ -119,17 +134,20 @@ function compiled(source: string): RegExp {
   return regex
 }
 
+/** Whether a matcher's path check, alone, takes a file at `path`. */
+export function matchesPath(path: string, match: TMatcher): boolean {
+  return (
+    !match.pathRegexes ||
+    match.pathRegexes.some((source) => compiled(source).test(path))
+  )
+}
+
 /** Why the matcher does not take the file, or undefined if it does. */
 async function matcherMismatch(
   file: TRoutedFile,
   match: TMatcher,
 ): Promise<string | undefined> {
-  if (
-    match.pathRegexes &&
-    !match.pathRegexes.some((source) =>
-      compiled(source).test(file.path ?? file.name),
-    )
-  ) {
+  if (!matchesPath(file.path ?? file.name, match)) {
     return `Skipped file matching no transform: ${file.name}`
   }
 

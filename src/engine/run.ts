@@ -6,6 +6,7 @@ import {
 } from './s3Credentials'
 import type { FileScanMsg, FileScanRequest } from './scanCore'
 import {
+  matchesPath,
   routeFile,
   routeId,
   type TRoutedFile,
@@ -115,8 +116,9 @@ export type TRunScanFilters = {
   noDefaultExclusions: boolean
   /**
    * The transforms' routes, in order. Files from inputs that are not scanned
-   * ('files', 'http') are routed only when there are several: by their bytes
-   * for 'files', by their URL alone for 'http'.
+   * ('files', 'http') are matched by path alone when there is one route; when
+   * there are several, by their bytes too for 'files', by their URL alone for
+   * 'http'.
    */
   transforms: TTransformRoute[]
   /** The transform messages leave unnamed. Defaults to the first route's. */
@@ -297,9 +299,11 @@ async function initializeFileListWorker(
 }
 
 /**
- * Queue a file that no scan routed: to the default transform if the run has
- * one route, as before transforms, otherwise to the route `file` matches. A
- * file no route matches becomes a scan anomaly.
+ * Queue a file that no scan routed, to the route `file` matches. A run with
+ * one route checks only the file's path, as before transforms a file of an
+ * unscanned input was queued whatever its size or bytes. A file no route
+ * matches becomes a scan anomaly. A failed read does not stop the run: see
+ * routeFile.
  */
 async function queueUnscannedFile(
   pool: TRunPool,
@@ -308,6 +312,16 @@ async function queueUnscannedFile(
   { transforms, defaultTransform }: TRunScanFilters,
 ): Promise<void> {
   if (transforms.length <= 1) {
+    if (
+      transforms.length === 1 &&
+      !matchesPath(file.path ?? file.name, transforms[0].match)
+    ) {
+      pool.scanAnomalies.push({
+        fileInfo,
+        anomalies: [`Skipped file matching no transform: ${file.name}`],
+      })
+      return
+    }
     pool.filesToProcess.push({ fileInfo, scanAnomalies: [] })
     return
   }
@@ -323,7 +337,7 @@ async function queueUnscannedFile(
       transforms[route],
       defaultTransform ?? routeId(transforms[0]),
     ),
-    scanAnomalies: [],
+    scanAnomalies: anomalies,
   })
 }
 
