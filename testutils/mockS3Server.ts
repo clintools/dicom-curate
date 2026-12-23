@@ -19,6 +19,10 @@ export type S3RequestRecord = {
   op: S3Op
   accessKeyId: string | undefined
   rejected: boolean
+  /** The object key, for 'get' and 'put'. */
+  key?: string
+  /** A GetObject's `Range` header; absent for a whole-object GET. */
+  range?: string
 }
 
 export type MockS3Server = {
@@ -105,7 +109,14 @@ export async function startMockS3Server({
     const op: S3Op = req.method === 'PUT' ? 'put' : key === '' ? 'list' : 'get'
     const accessKeyId = accessKeyIdOf(req)
 
-    const record: S3RequestRecord = { op, accessKeyId, rejected: false }
+    const range = req.headers.range
+    const record: S3RequestRecord = {
+      op,
+      accessKeyId,
+      rejected: false,
+      ...(op !== 'list' && { key }),
+      ...(op === 'get' && range !== undefined && { range }),
+    }
     requests.push(record)
     server.onRequest?.(record)
 
@@ -140,12 +151,34 @@ export async function startMockS3Server({
       )
       return
     }
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': 'application/octet-stream',
-      'Content-Length': object.length,
       ETag: etagOf(object),
       'Last-Modified': LAST_MODIFIED.toUTCString(),
-    })
+    }
+    // Single ranges only, as the SDK sends them: `bytes=start-end`.
+    const ranged = range && /^bytes=(\d+)-(\d*)$/.exec(range)
+    if (ranged) {
+      const start = Number(ranged[1])
+      const end = Math.min(
+        ranged[2] === '' ? object.length - 1 : Number(ranged[2]),
+        object.length - 1,
+      )
+      if (start >= object.length) {
+        res.writeHead(416, { 'Content-Range': `bytes */${object.length}` })
+        res.end()
+        return
+      }
+      const slice = object.subarray(start, end + 1)
+      res.writeHead(206, {
+        ...headers,
+        'Content-Length': slice.length,
+        'Content-Range': `bytes ${start}-${end}/${object.length}`,
+      })
+      res.end(slice)
+      return
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': object.length })
     res.end(object)
   }
 

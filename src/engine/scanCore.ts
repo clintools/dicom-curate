@@ -427,11 +427,27 @@ export async function shouldProcessFileItem(
   return (await routeS3Item(s3Item, fileAnomalies, filters)) !== undefined
 }
 
-/** The index of the route an S3 object goes to, or undefined if it is not processed. */
+/**
+ * Reads bytes of an S3 object with a ranged GetObject, as ASCII. Used to
+ * route an object without downloading it.
+ */
+export type S3RangeReader = (
+  key: string,
+  offset: number,
+  length: number,
+) => Promise<string>
+
+/**
+ * The index of the route an S3 object goes to, or undefined if it is not
+ * processed. A signature is read with `readRange` only when the run has
+ * several routes: with one, the object goes to it whatever its bytes, as
+ * before transforms, and its processor decides.
+ */
 async function routeS3Item(
   s3Item: { Key: string; Size: number },
   fileAnomalies: string[],
   filters: ScanFilters,
+  readRange?: S3RangeReader,
 ): Promise<number | undefined> {
   // Check if the file path matches any excluded path patterns (silent skip)
   if (filters.excludedPathRegexes.some((regex) => regex.test(s3Item.Key))) {
@@ -450,11 +466,16 @@ async function routeS3Item(
     return undefined
   }
 
-  // Note: We cannot check for a signature without downloading the object,
-  // so no readAscii: signatures are skipped and the processor decides later.
-  return await routeFile(
-    { name: s3Item.Key, path: s3Item.Key, size: s3Item.Size },
-    scanRoutes(filters),
+  const routes = scanRoutes(filters)
+  // Without readAscii a signature is assumed to match.
+  const readAscii =
+    readRange && routes.length > 1
+      ? (offset: number, length: number) =>
+          readRange(s3Item.Key, offset, length)
+      : undefined
+  return routeFile(
+    { name: s3Item.Key, path: s3Item.Key, size: s3Item.Size, readAscii },
+    routes,
     fileAnomalies,
   )
 }
@@ -690,6 +711,7 @@ async function feedS3Item(
   item: { Key?: string; Size?: number },
   ctx: ScanContext,
   onRejected: () => void,
+  readRange?: S3RangeReader,
 ): Promise<boolean> {
   const { filters, controller, previousIndex, emit } = ctx
   const { Key: key, Size: size } = item
@@ -710,6 +732,7 @@ async function feedS3Item(
     { Key: key, Size: size },
     fileAnomalies,
     filters,
+    readRange,
   )
   if (route !== undefined) {
     // Before the emit, so a paused scan holds the file back. A full listing
@@ -746,6 +769,62 @@ function createS3Client(
     endpoint: bucketOptions.endpoint,
     forcePathStyle: bucketOptions.forcePathStyle,
   })
+}
+
+/**
+ * One client at a time, replaced when the credentials change. Compared by
+ * value: each credentials request returns a fresh copy.
+ */
+function s3ClientCache(bucketOptions: Omit<TS3BucketOptions, 'credentials'>) {
+  let current:
+    | { id: string; client: ReturnType<typeof createS3Client> }
+    | undefined
+  return {
+    clientFor(
+      s3: Awaited<ReturnType<typeof loadS3Client>>,
+      credentials: TS3Credentials | undefined,
+    ) {
+      const id = JSON.stringify([
+        credentials?.accessKeyId,
+        credentials?.secretAccessKey,
+        credentials?.sessionToken,
+      ])
+      if (current?.id !== id) {
+        current?.client.destroy()
+        current = { id, client: createS3Client(s3, bucketOptions, credentials) }
+      }
+      return current.client
+    },
+    destroy() {
+      current?.client.destroy()
+      current = undefined
+    },
+  }
+}
+
+/** A reader of object byte ranges through the client `clientOf` gives. */
+function s3RangeReader(
+  s3: Awaited<ReturnType<typeof loadS3Client>>,
+  bucketName: string,
+  clientOf: () => Promise<ReturnType<typeof createS3Client>>,
+): S3RangeReader {
+  return async (key, offset, length) => {
+    const response = await (await clientOf()).send(
+      new s3.GetObjectCommand({
+        Bucket: bucketName,
+        Key: key,
+        Range: `bytes=${offset}-${offset + length - 1}`,
+      }),
+    )
+    const bytes: Uint8Array = response.Body
+      ? await response.Body.transformToByteArray()
+      : new Uint8Array()
+    let ascii = ''
+    for (const byte of bytes.subarray(0, length)) {
+      ascii += String.fromCharCode(byte)
+    }
+    return ascii
+  }
 }
 
 // --------------------------------------------------------------------------
@@ -1004,28 +1083,12 @@ export async function scanListedS3Keys(
   requestCredentials: () => Promise<TS3Credentials | undefined>,
 ): Promise<void> {
   // One client while the credentials hold, so lookups share its connections.
-  // Compared by value: each request returns a fresh copy.
-  let current:
-    | { id: string; client: ReturnType<typeof createS3Client> }
-    | undefined
+  const clients = s3ClientCache(bucketOptions)
   try {
     await scanListed(inputPaths, ctx, 'S3 bucket scan', async () => {
       const s3 = await loadS3Client()
-      const clientFor = (credentials: TS3Credentials | undefined) => {
-        const id = JSON.stringify([
-          credentials?.accessKeyId,
-          credentials?.secretAccessKey,
-          credentials?.sessionToken,
-        ])
-        if (current?.id !== id) {
-          current?.client.destroy()
-          current = {
-            id,
-            client: createS3Client(s3, bucketOptions, credentials),
-          }
-        }
-        return current.client
-      }
+      const clientFor = (credentials: TS3Credentials | undefined) =>
+        clients.clientFor(s3, credentials)
       // ListObjectsV2, as the full scan sends, rather than HeadObject, which a
       // bucket's CORS rule may not allow.
       const firstUnder = async (prefix: string | undefined) =>
@@ -1036,6 +1099,9 @@ export async function scanListedS3Keys(
             MaxKeys: 1,
           }),
         )
+      const readRange = s3RangeReader(s3, bucketOptions.bucketName, async () =>
+        clientFor(await requestCredentials()),
+      )
       // A bucket that cannot be listed fails the run, as in a full scan.
       await firstUnder(bucketOptions.prefix)
       return async (entry, onRejected) => {
@@ -1061,12 +1127,12 @@ export async function scanListedS3Keys(
         if (item?.Key !== key || item.Size === undefined) {
           return emitUnlocated(entry, ctx, onRejected, MISSING_KEY_ERROR)
         }
-        await feedS3Item(item, ctx, onRejected)
+        await feedS3Item(item, ctx, onRejected, readRange)
       }
     })
   } finally {
     // Destroyed, or its keep-alive sockets outlive the scan.
-    current?.client.destroy()
+    clients.destroy()
   }
 }
 
@@ -1083,8 +1149,14 @@ export async function scanS3Bucket(
 ): Promise<void> {
   const { emit } = ctx
   let totalDiscovered = 0
+  // Signature reads outlive a page, which backpressure can hold for long, so
+  // they ask for credentials each time rather than use the page's client.
+  const readClients = s3ClientCache(bucketOptions)
   try {
     const s3 = await loadS3Client()
+    const readRange = s3RangeReader(s3, bucketOptions.bucketName, async () =>
+      readClients.clientFor(s3, await requestCredentials()),
+    )
 
     // Page through the S3 bucket listing using ContinuationToken
     let continuationToken: string | undefined
@@ -1112,7 +1184,7 @@ export async function scanS3Bucket(
       if (data.Contents) {
         for (const item of data.Contents) {
           // The count only ever rises here, so a rejection needs no correction.
-          if (await feedS3Item(item, ctx, () => {})) {
+          if (await feedS3Item(item, ctx, () => {}, readRange)) {
             totalDiscovered++
           }
         }
@@ -1140,6 +1212,8 @@ export async function scanS3Bucket(
       response: 'error',
       error: `S3 bucket scan failed: ${error instanceof Error ? error.message : String(error)}`,
     } satisfies FileScanMsg)
+  } finally {
+    readClients.destroy()
   }
 }
 
