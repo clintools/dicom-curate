@@ -1,13 +1,12 @@
 import type { TNaturalData } from 'dcmjs'
 import type { SpecPart } from './composeSpecs'
 import type { Row, TColumnMappings, TMappedValues } from './csvMapping'
+import type { TRunInput } from './engine/run'
 import type {
   TCustomUploader,
   TFileInfoIndex,
   THashMethod,
-  THTTPHeaderProvider,
   THTTPOptions,
-  TInputPath,
   TS3BucketOptions,
 } from './engine/types'
 
@@ -93,25 +92,7 @@ export type OrganizeOptions = {
   // Equivalent to reloading the page — partially written files are detected and
   // re-processed on the next run via the hash-based fileInfoIndex check.
   signal?: AbortSignal
-} & (
-  | {
-      inputType: 'directory'
-      inputDirectory: FileSystemDirectoryHandle
-      inputPaths?: TInputPath[]
-    }
-  | { inputType: 'files'; inputFiles: File[] }
-  | { inputType: 'path'; inputDirectory: string; inputPaths?: TInputPath[] }
-  | {
-      inputType: 'http'
-      inputUrls: string[]
-      headers?: Record<string, string> | THTTPHeaderProvider
-    }
-  | {
-      inputType: 's3'
-      inputS3Bucket: TS3BucketOptions
-      inputPaths?: TInputPath[]
-    }
-)
+} & TRunInput
 
 export type TMappingOptions = {
   columnMappings?: TColumnMappings

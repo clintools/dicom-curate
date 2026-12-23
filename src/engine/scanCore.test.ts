@@ -288,6 +288,55 @@ describe('scanDirectoryNode', () => {
     expect(fileNames(msgs)).toEqual(['plain.bin'])
   })
 
+  it('names the transform of a file routed past the default', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'scancore-routes-'))
+    trees.push(root)
+    writeDicom(join(root, 'scan.dcm'))
+    writeNonDicom(join(root, 'notes.txt'))
+
+    const msgs = await run(
+      root,
+      defaultFilters({
+        routes: [
+          {
+            kind: 'dicom',
+            match: {
+              minSize: 132,
+              signature: { offset: 128, ascii: 'DICM', label: 'DICOM' },
+            },
+          },
+          { kind: 'copy', match: {} },
+        ],
+      }),
+    )
+    const routed = Object.fromEntries(
+      msgs.flatMap((m) =>
+        m.response === 'file' ? [[m.fileInfo.name, m.transform]] : [],
+      ),
+    )
+    expect(routed).toEqual({ 'scan.dcm': undefined, 'notes.txt': 'copy' })
+    const scanMsg = msgs.find(
+      (m) => m.response === 'file' && m.fileInfo.name === 'scan.dcm',
+    )
+    expect(scanMsg && 'transform' in scanMsg).toBe(false)
+    expect(anomalyTexts(msgs)).toEqual([])
+  })
+
+  it('reports a file no route takes as an anomaly', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'scancore-unrouted-'))
+    trees.push(root)
+    writeFileSync(join(root, 'tiny.bin'), Buffer.alloc(10))
+
+    const msgs = await run(
+      root,
+      defaultFilters({ routes: [{ kind: 'big', match: { minSize: 100 } }] }),
+    )
+    expect(fileNames(msgs)).toEqual([])
+    expect(anomalyTexts(msgs)).toEqual([
+      'Skipped very small file: tiny.bin (10 bytes)',
+    ])
+  })
+
   it('silently skips files matching an excluded path regex', async () => {
     const root = mkdtempSync(join(tmpdir(), 'scancore-regex-'))
     trees.push(root)

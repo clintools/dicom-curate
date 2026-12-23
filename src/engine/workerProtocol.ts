@@ -10,6 +10,8 @@ import type { TFileInfo, THashMethod, TOutputTarget } from './types'
 export type TApplyRequest = {
   request: 'apply'
   fileInfo: TFileInfo
+  /** The transform the file was routed to; absent for the worker's default. */
+  transform?: string
   outputTarget?: TOutputTarget
   previousFileInfo?: {
     size?: number

@@ -208,6 +208,35 @@ describe('createMappingHandler', () => {
     expect(error!.fileInfo?.name).toBe('file.dcm')
   })
 
+  it('curates a request naming the DICOM transform as the default', async () => {
+    const emitted = await runHandler({
+      request: 'apply',
+      fileInfo: pathFileInfo(dcmPath),
+      transform: 'dicom',
+      serializedMappingOptions: noneOptions({ files: 'preview' }),
+    } satisfies MappingRequest)
+
+    const finished = emitted.find((m) => m.response === 'finished')
+    expect(finished!.mapResults.errors).toEqual([])
+  })
+
+  it('emits an error response for an unknown transform', async () => {
+    const emitted = await runHandler({
+      request: 'apply',
+      fileInfo: pathFileInfo(dcmPath),
+      transform: 'video',
+      serializedMappingOptions: noneOptions({ files: 'preview' }),
+    } satisfies MappingRequest)
+
+    expect(emitted).toEqual([
+      {
+        response: 'error',
+        error: 'Error: Unknown transform: video',
+        fileInfo: pathFileInfo(dcmPath),
+      },
+    ])
+  })
+
   it('round-trips a lookup with the main thread and skips re-mapping', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'mapcore-out-'))
     dirs.push(outDir)

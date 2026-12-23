@@ -39,15 +39,24 @@ export type TFileProcessor<TRequest extends TApplyRequest, TResult> = (
   request: TRequest,
 ) => (io: TWorkerIO) => Promise<TResult>
 
+/** A file worker's transforms: each kind's processor, and the default kind. */
+export type TFileTransforms<TRequest extends TApplyRequest, TResult> = {
+  /** Handles requests that name no transform. */
+  defaultKind: string
+  processors: ReadonlyMap<string, TFileProcessor<TRequest, TResult>>
+}
+
 /**
- * Build the message handler for a file worker. All results are sent through
+ * Build the message handler for a file worker. Each 'apply' request goes to
+ * the processor of the transform it names, or the default; a request naming
+ * an unknown transform gets an error response. All results are sent through
  * `emit`; the per-worker lookup/upload round-trip state is captured in the
  * closure. Safe as singletons because the pool dispatches at most one file per
  * worker at a time, so only one lookup and one upload are ever in flight.
  */
 export function createWorkerHandler<TRequest extends TApplyRequest, TResult>(
   emit: TWorkerEmit<TResult>,
-  processFile: TFileProcessor<TRequest, TResult>,
+  transforms: TFileTransforms<TRequest, TResult>,
 ) {
   /**
    * Send an error response back to the main thread. Uses safeSerializeError
@@ -166,6 +175,13 @@ export function createWorkerHandler<TRequest extends TApplyRequest, TResult>(
     const data = event.data as TRequest
     if (data.request !== 'apply') {
       console.error(`Unknown request ${(data as { request: string }).request}`)
+      return
+    }
+
+    const kind = data.transform ?? transforms.defaultKind
+    const processFile = transforms.processors.get(kind)
+    if (!processFile) {
+      postErrorResponse(new Error(`Unknown transform: ${kind}`), data.fileInfo)
       return
     }
 
