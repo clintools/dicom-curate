@@ -34,7 +34,8 @@ export type MockS3Server = {
   revoke(accessKeyId: string, op: S3Op): void
   /**
    * Called on arrival, before the revocation check, so a test can switch
-   * credentials or revoke a key at an exact request.
+   * credentials or revoke a key at an exact request. Setting the record's
+   * `rejected` rejects that one request as a revoked key would be.
    */
   onRequest?: (record: S3RequestRecord) => void
   close(): Promise<void>
@@ -123,7 +124,7 @@ export async function startMockS3Server({
     // Drained before any reply so a rejected PutObject cannot stall its socket.
     const body = await readBody(req)
 
-    if (revoked.has(`${accessKeyId}:${op}`)) {
+    if (record.rejected || revoked.has(`${accessKeyId}:${op}`)) {
       record.rejected = true
       res.writeHead(400, { 'Content-Type': 'application/xml' })
       res.end(EXPIRED_TOKEN_XML)

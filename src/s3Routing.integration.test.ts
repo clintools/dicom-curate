@@ -100,8 +100,37 @@ describe('S3 routing', () => {
       expect(results.get(key)).toMatchObject({
         transform: 'passthrough',
         errors: [],
+        // The key's directory and name, not the key twice.
+        outputFilePath: key,
       })
+      expect(readFileSync(join(outputDir, key))).toEqual(
+        s3.buckets.get(BUCKET)?.get(key),
+      )
     }
+  })
+
+  it('sends an object whose signature read fails to the DICOM transform, not to a pass-through its key ruled out', async () => {
+    const { s3, outputDir, dicomKeys } = await seeded()
+    const [failing] = dicomKeys
+    s3.onRequest = (record) => {
+      if (record.key === failing && record.range === 'bytes=128-131') {
+        record.rejected = true
+      }
+    }
+
+    const { result } = await runCapturingProgress(
+      options(s3, outputDir, {
+        transforms: [
+          { kind: 'passthrough', match: { globs: ['**/*.mp4'] } },
+          { kind: 'dicom' },
+        ],
+      }),
+    )
+
+    const failed = byKey(result.mapResultsList).get(failing)
+    expect(failed?.transform).toBeUndefined()
+    expect(failed?.errors).toEqual([])
+    expect(listFilesRecursive(outputDir)).not.toContain(failing)
   })
 
   it('routes listed keys with ranged reads too', async () => {
